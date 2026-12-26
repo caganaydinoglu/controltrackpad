@@ -43,6 +43,11 @@ final class ControlPadController {
     private let maxTrailPoints = 400
     /// Minimum time between HUD redraws during a continuous drag.
     private let hudInterval: TimeInterval = 0.03
+    /// Serial queue for media seek keys: keeps rapid seek presses in order
+    /// and off the main thread (postMediaKey sleeps between down and up).
+    private static let seekQueue = DispatchQueue(
+        label: "dev.controltrackpad.media-seek", qos: .userInteractive
+    )
 
     // MARK: Session state
 
@@ -147,9 +152,10 @@ final class ControlPadController {
     }
 
     /// Samples delivered by MTReader are already normalized and filtered; this
-    /// guards against any stale hover/not-tracking bits.
+    /// guards against any non-contact state (hover, ranged, breaking, unknown).
     private func isExcluded(_ s: TouchSample) -> Bool {
-        s.state & MTTouchBits.notTracking != 0 || s.state & MTTouchBits.hover != 0
+        guard let state = MTTouchState(rawValue: s.state) else { return true }
+        return !state.isActiveContact
     }
 
     private func currentDriver() -> TouchSample? {
@@ -269,7 +275,7 @@ final class ControlPadController {
         let nxKey = forward ? 19 : 20
         HUD.shared.show(action: forward ? "İleri Sar" : "Geri Sar",
                         symbol: forward ? "forward.frame.fill" : "backward.frame.fill")
-        DispatchQueue.global(qos: .userInteractive).async {
+        Self.seekQueue.async {
             PresetActions.postMediaKey(nxKey)
         }
     }

@@ -29,14 +29,17 @@ enum FailSafe {
             for handler in current { handler() }
         }
 
-        let notificationCenter = NSWorkspace.shared.notificationCenter
-        notificationCenter.addObserver(
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { _ in reset() }
-        notificationCenter.addObserver(
+        workspaceCenter.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
         ) { _ in reset() }
-        notificationCenter.addObserver(
+
+        // NSApplication notifications are posted on NotificationCenter.default,
+        // not on NSWorkspace.shared.notificationCenter.
+        NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { _ in reset() }
 

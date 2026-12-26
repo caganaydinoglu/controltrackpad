@@ -1,61 +1,84 @@
 import Foundation
 import CoreGraphics
-import os
+import IOKit
 
 // MARK: - MultitouchSupport.framework (private) bindings
 //
-// Structure of `MTTouch` and the callback signatures were verified against
-// community-maintained headers (mhuusko5/M5MultitouchSupport) for the Apple
-// Silicon era of MultitouchSupport.framework, and the callback ABI was
-// validated live on hardware. This is a private framework: the app is
+// ABI transcribed from the actively maintained OpenMultitouchSupport
+// (Kyome22/OpenMultitouchSupport, Framework/OpenMultitouchSupportXCF/
+// OpenMTInternal.h) which targets current macOS releases: the modern
+// `MTTouch` struct, the 5-argument frame callback and the 2-argument
+// `MTRegisterContactFrameCallback`. This is a private framework: the app is
 // distributed outside the App Store for this reason.
+//
+// Positions arrive normalized to 0...1 with y = 0 at the physical bottom edge
+// (y-up), so no scaling or flipping is needed here.
 
 typealias MTDeviceRef = UnsafeMutableRawPointer
 
+/// `MTTouchState` from OpenMTInternal.h.
+enum MTTouchState: Int32, CaseIterable {
+    case notTracking = 0
+    case startInRange = 1
+    case hoverInRange = 2
+    case makeTouch = 3
+    case touching = 4
+    case breakTouch = 5
+    case lingerInRange = 6
+    case outOfRange = 7
+
+    /// Only a finger physically resting on the surface counts as contact.
+    var isActiveContact: Bool { self == .makeTouch || self == .touching }
+}
+
+struct MTPoint {
+    var x: Float = 0
+    var y: Float = 0
+}
+
+struct MTVector {
+    var position: MTPoint = MTPoint()
+    var velocity: MTPoint = MTPoint()
+}
+
+/// Field-for-field port of OpenMTInternal.h's `MTTouch` (96 bytes on arm64).
+/// Do not reorder or retype fields: the C callback hands us a packed array.
 struct MTTouch {
     var frame: Int32 = 0
     var timestamp: Double = 0
-    var position: CGPoint = .zero
-    var velocity: CGVector = .zero
+    var identifier: Int32 = 0
+    var state: Int32 = 0
+    var fingerId: Int32 = 0
+    var handId: Int32 = 0
+    var normalizedPosition: MTVector = MTVector()
+    var total: Float = 0
     var pressure: Float = 0
+    var angle: Float = 0
     var majorAxis: Float = 0
     var minorAxis: Float = 0
-    var angle: Float = 0
-    var state: Int32 = 0
-    var fingerID: Int32 = 0
-    var handID: Int32 = 0
+    var absolutePosition: MTVector = MTVector()
+    var field14: Int32 = 0
+    var field15: Int32 = 0
+    var density: Float = 0
 }
 
-/// State bitfield per M5MultitouchSupport (`MTTouchState`):
-///   NotTracking 1<<0 · Tracking 1<<1 · Last 1<<2 · Identifying 1<<4 ·
-///   Start 1<<8 · Hover 1<<9
-enum MTTouchBits {
-    static let notTracking: Int32 = 0x001
-    static let tracking: Int32    = 0x002
-    static let last: Int32        = 0x004
-    static let identifying: Int32 = 0x010
-    static let start: Int32       = 0x100
-    static let hover: Int32       = 0x200
-}
-
-/// MultitouchSupport contact-frame callback. Verified live against the real
-/// framework (per-finger `fingerID`s, counts and timestamps match hardware)
-/// with this exact `@convention(c)` layout.
+/// MultitouchSupport contact-frame callback:
+/// `void (*)(MTDeviceRef, MTTouch touches[], int numTouches, double timestamp, int frame)`.
+/// Fires on a high-priority MultitouchSupport dispatch queue — must not block.
 typealias MTContactCallback = @convention(c) (
-    _ device: MTDeviceRef,
-    _ touches: UnsafeRawPointer,
+    _ device: MTDeviceRef?,
+    _ touches: UnsafeRawPointer?,
     _ count: Int32,
     _ timestamp: Double,
-    _ frame: Int32,
-    _ refcon: UnsafeMutableRawPointer?
-) -> Int32
+    _ frame: Int32
+) -> Void
 
 // MARK: - Public touch model
 
-/// One finger, normalized to the trackpad's logical area.
+/// One finger, normalized to the trackpad surface.
 /// Coordinates are 0...1 with y UP: 1.0 is the physical top edge of the
 /// trackpad (the side closest to the keyboard), matching every zone in the
-/// app. `majorAxis` is the contact width in points, used for hover filters.
+/// app. `majorAxis` is the contact width, used for hover filters.
 struct TouchSample {
     var x: Double
     var y: Double
@@ -71,101 +94,75 @@ enum MultitouchLibrary {
     struct Fns {
         let createList: @convention(c) () -> Unmanaged<CFArray>?
         let deviceStart: @convention(c) (MTDeviceRef, Int32) -> Int32
-        let deviceStop: @convention(c) (MTDeviceRef) -> Void
-        let registerFn: @convention(c) (
-            MTDeviceRef,
-            UInt32, UInt32,
-            MTContactCallback?,
-            UnsafeMutableRawPointer?
-        ) -> Bool
-        let unregisterFn: @convention(c) (MTDeviceRef, UInt32, UInt32) -> Void
-        let getMaxArea: @convention(c) (MTDeviceRef, UnsafeMutablePointer<CGFloat>, UnsafeMutablePointer<CGFloat>) -> Void
-        /// Absent-safe: some framework builds omit these; callers fall back.
-        let isTrackpad: ((MTDeviceRef) -> Bool)?
-        let copyDescription: ((MTDeviceRef, String) -> String?)?
+        let deviceStop: @convention(c) (MTDeviceRef) -> Int32
+        let registerFn: @convention(c) (MTDeviceRef, MTContactCallback) -> Void
+        let unregisterFn: @convention(c) (MTDeviceRef, MTContactCallback) -> Void
+        /// Absent-safe introspection helpers; callers fall back when nil.
+        let isBuiltIn: ((MTDeviceRef) -> Bool)?
+        let getService: ((MTDeviceRef) -> UInt32)?
     }
 
     static let shared: Fns? = load()
 
     private static func load() -> Fns? {
-        guard let handle = dlopen(
-            "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
-            RTLD_LAZY
-        ) else { return nil }
+        let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
+        guard let handle = dlopen(path, RTLD_LAZY) else { return nil }
 
         func sym<T>(_ name: String, _ type: T.Type) -> T? {
             guard let ptr = dlsym(handle, name) else { return nil }
             return unsafeBitCast(ptr, to: T.self)
         }
 
-        // The six workhorses are mandatory; the two introspection helpers
-        // are optional with typed fallbacks so a missing symbol never takes
-        // the whole reader down.
+        // Core symbols required to stream touches. Introspection helpers are
+        // optional so a missing symbol never takes the whole reader down.
         guard let createList = sym("MTDeviceCreateList",
             (@convention(c) () -> Unmanaged<CFArray>?).self),
             let deviceStart = sym("MTDeviceStart",
             (@convention(c) (MTDeviceRef, Int32) -> Int32).self),
             let deviceStop = sym("MTDeviceStop",
-            (@convention(c) (MTDeviceRef) -> Void).self),
+            (@convention(c) (MTDeviceRef) -> Int32).self),
             let registerFn = sym("MTRegisterContactFrameCallback",
-            (@convention(c) (MTDeviceRef, UInt32, UInt32, MTContactCallback?,
-                UnsafeMutableRawPointer?) -> Bool).self),
+            (@convention(c) (MTDeviceRef, MTContactCallback) -> Void).self),
             let unregisterFn = sym("MTUnregisterContactFrameCallback",
-            (@convention(c) (MTDeviceRef, UInt32, UInt32) -> Void).self),
-            let getMaxArea = sym("MTDeviceGetMaxArea",
-            (@convention(c) (MTDeviceRef, UnsafeMutablePointer<CGFloat>,
-                UnsafeMutablePointer<CGFloat>) -> Void).self)
+            (@convention(c) (MTDeviceRef, MTContactCallback) -> Void).self)
         else { return nil }
 
-        typealias RawIsTrackpad = @convention(c) (MTDeviceRef) -> Bool
-        let isTrackpad: ((MTDeviceRef) -> Bool)? =
-            sym("MTDeviceIsTrackpad", RawIsTrackpad.self).map { raw in { raw($0) } }
-
-        // Raw C symbol: MTDeviceCopyDeviceDescription(device, key) -> CFString
-        typealias RawCopyDesc = @convention(c) (
-            MTDeviceRef, CFString
-        ) -> Unmanaged<CFString>?
-        let copyDescription: ((MTDeviceRef, String) -> String?)?
-        if let raw = sym("MTDeviceCopyDeviceDescription", RawCopyDesc.self) {
-            copyDescription = { dev, key in
-                guard let cf = raw(dev, key as CFString) else { return nil }
-                return cf.takeRetainedValue() as String
-            }
-        } else {
-            copyDescription = nil
-        }
+        let isBuiltIn: ((MTDeviceRef) -> Bool)? = sym("MTDeviceIsBuiltIn",
+            (@convention(c) (MTDeviceRef) -> Bool).self).map { raw in { raw($0) } }
+        let getService: ((MTDeviceRef) -> UInt32)? = sym("MTDeviceGetService",
+            (@convention(c) (MTDeviceRef) -> UInt32).self).map { raw in { raw($0) } }
 
         return Fns(createList: createList, deviceStart: deviceStart,
                    deviceStop: deviceStop, registerFn: registerFn,
-                   unregisterFn: unregisterFn, getMaxArea: getMaxArea,
-                   isTrackpad: isTrackpad, copyDescription: copyDescription)
+                   unregisterFn: unregisterFn, isBuiltIn: isBuiltIn,
+                   getService: getService)
     }
 }
 
 // MARK: - C trampoline
 
 /// The C callback cannot capture context, so it forwards to the singleton.
-/// Fires on a high-priority MultitouchSupport dispatch queue — readers must
-/// not block.
-private let mtTouchCallback: MTContactCallback = { _, touchesPtr, count, timestamp, _, _ in
-    guard count > 0 else { return 0 }
+private let mtTouchCallback: MTContactCallback = { _, touchesPtr, count, timestamp, _ in
+    guard let touchesPtr, count > 0 else {
+        MTReader.shared.publish([], timestamp: timestamp)
+        return
+    }
     let base = touchesPtr.bindMemory(to: MTTouch.self, capacity: Int(count))
     var samples: [TouchSample] = []
     samples.reserveCapacity(Int(count))
     for i in 0..<Int(count) {
         let t = base[i]
-        if t.fingerID < 0 { continue }
+        guard let state = MTTouchState(rawValue: t.state), state.isActiveContact else { continue }
         samples.append(TouchSample(
-            x: Double(t.position.x),
-            y: Double(t.position.y),
-            fingerID: t.fingerID,
+            x: Double(t.normalizedPosition.position.x),
+            y: Double(t.normalizedPosition.position.y),
+            fingerID: t.identifier,
             state: t.state,
             majorAxis: Double(t.majorAxis),
             timestamp: timestamp
         ))
     }
     MTReader.shared.publish(samples, timestamp: timestamp)
-    return 0
 }
 
 // MARK: - Reader
@@ -192,8 +189,9 @@ final class MTReader {
 
     private let fns: MultitouchLibrary.Fns?
     private var startedDevices: [MTDeviceRef] = []
-    private var trackpadMaxX: CGFloat = 120   // fallback: typical MBP mm extents
-    private var trackpadMaxY: CGFloat = 75
+    /// Keeps the CFArray returned by `MTDeviceCreateList` alive: the device
+    /// pointers inside it are only valid while the array is retained.
+    private var deviceListOwner: CFArray?
     private var sawDevice: Bool
 
     private var heartbeat: DispatchSourceTimer?
@@ -202,16 +200,18 @@ final class MTReader {
     /// True once any device has ever been seen — lets the probe take its
     /// fast path and stops poking the driver needlessly.
     var devicePresent: Bool { sawDevice }
-    /// Physical trackpad extents in points, used to normalize raw coords.
-    var trackpadSize: CGSize {
-        CGSize(width: Double(trackpadMaxX), height: Double(trackpadMaxY))
-    }
+    /// Physical trackpad extents in millimetres (informational only; positions
+    /// from the framework are already normalized).
+    var trackpadSize: CGSize { CGSize(width: 120, height: 75) }
 
     private init() {
         fns = MultitouchLibrary.shared
-        let devices = Self.scanDevices(fns)
-        sawDevice = !devices.isEmpty
-        FailSafe.register { [weak self] in self?.stop() }
+        let scan = Self.scanDevices(fns)
+        deviceListOwner = scan.owner
+        sawDevice = !scan.devices.isEmpty
+        FailSafe.register { [weak self] in
+            self?.stop()
+        }
     }
 
     /// Begin streaming. Returns false if the framework is unavailable or no
@@ -222,17 +222,20 @@ final class MTReader {
         guard let fns else { return false }
         if isActive { return true }
 
-        var devices = Self.scanDevices(fns)
-        if devices.isEmpty {
+        var scan = Self.scanDevices(fns)
+        if scan.devices.isEmpty {
             // Input Monitoring may have just been granted; re-scan once.
-            devices = Self.scanDevices(fns, force: true)
+            scan = Self.scanDevices(fns, force: true)
         }
+        let devices = scan.devices
         guard !devices.isEmpty else { return false }
         sawDevice = true
+        // Replace the owner array only once the old devices are stopped; the
+        // new pointers stay valid for as long as we stream from them.
+        deviceListOwner = scan.owner
 
-        configureSize(from: devices[0], fns: fns)
         for dev in devices {
-            _ = fns.registerFn(dev, 0, 0xFFFFFFFF, mtTouchCallback, nil)
+            fns.registerFn(dev, mtTouchCallback)
             _ = fns.deviceStart(dev, 0)
         }
         startedDevices = devices
@@ -252,17 +255,18 @@ final class MTReader {
         heartbeat = nil
         guard let fns else { return }
         for dev in startedDevices {
-            fns.unregisterFn(dev, 0, 0xFFFFFFFF)
-            fns.deviceStop(dev)
+            fns.unregisterFn(dev, mtTouchCallback)
+            _ = fns.deviceStop(dev)
         }
         startedDevices = []
+        deviceListOwner = nil
     }
 
     /// Re-arm after sleep or tap resets without touching permission state.
     private func refreshRegistrations() {
         guard let fns, !startedDevices.isEmpty else { return }
         for dev in startedDevices {
-            _ = fns.registerFn(dev, 0, 0xFFFFFFFF, mtTouchCallback, nil)
+            fns.registerFn(dev, mtTouchCallback)
             _ = fns.deviceStart(dev, 0)
         }
     }
@@ -271,36 +275,51 @@ final class MTReader {
     /// changes). If devices appear and none were started, adopts them.
     func retryScan() {
         guard let fns else { return }
-        let devices = Self.scanDevices(fns, force: true)
-        guard !devices.isEmpty else { return }
+        let scan = Self.scanDevices(fns, force: true)
+        guard !scan.devices.isEmpty else { return }
         sawDevice = true
-        configureSize(from: devices[0], fns: fns)
         if startedDevices.isEmpty {
             _ = start()
         } else {
+            // Already streaming; the retained owner array keeps the existing
+            // device pointers valid, so just re-assert the registrations.
             refreshRegistrations()
         }
     }
 
-    /// Human-readable identifier for the permission UI ("MacBook Pro" style
-    /// strings from the driver). "" when unknown.
+    /// Human-readable product name from the IORegistry ("Apple Internal
+    /// Keyboard / Trackpad", "Magic Trackpad", …). "" when unknown.
     func deviceDescription() -> String {
-        guard let fns else { return "" }
-        let devices = startedDevices.isEmpty ? Self.scanDevices(fns) : startedDevices
-        guard let first = devices.first else { return "" }
-        if let desc = fns.copyDescription?(first, "device-user-name"), !desc.isEmpty {
-            return desc
+        guard let fns, let getService = fns.getService else { return "" }
+        if !startedDevices.isEmpty {
+            return withExtendedLifetime(deviceListOwner) {
+                guard let first = startedDevices.first else { return "" }
+                return Self.productName(of: first, getService: getService)
+            }
         }
-        return ""
+        let scan = Self.scanDevices(fns)
+        return withExtendedLifetime(scan.owner) {
+            guard let first = scan.devices.first else { return "" }
+            return Self.productName(of: first, getService: getService)
+        }
+    }
+
+    private static func productName(of device: MTDeviceRef,
+                                    getService: @escaping (MTDeviceRef) -> UInt32) -> String {
+        let service = getService(device)
+        guard service != 0 else { return "" }
+        let key = "Product" as CFString
+        guard let value = IORegistryEntryCreateCFProperty(
+            service, key, kCFAllocatorDefault, 0
+        )?.takeRetainedValue() as? String else { return "" }
+        return value
     }
 
     // MARK: Publishing
 
     fileprivate func publish(_ raw: [TouchSample], timestamp: TimeInterval) {
-        // Raw path first (pointer mode): un-normalized, framework queue.
-        if let rawSink {
-            rawSink(raw, timestamp)
-        }
+        // Raw path first (pointer mode): framework queue, no main hop.
+        rawSink?(raw, timestamp)
         guard onTouches != nil else { return }
 
         var frame: [TouchSample] = []
@@ -314,34 +333,14 @@ final class MTReader {
         }
     }
 
-    private func configureSize(from device: MTDeviceRef, fns: MultitouchLibrary.Fns) {
-        var x: CGFloat = 0, y: CGFloat = 0
-        fns.getMaxArea(device, &x, &y)
-        // The driver reports millimetres; typical built-ins are 100-140 wide.
-        // Anything wildly different (a large external trackpad) still works
-        // because we normalize by whatever the device reports.
-        if x > 10, y > 10 {
-            trackpadMaxX = x
-            trackpadMaxY = y
-        }
-    }
-
-    /// Normalize + filter raw hardware data into the app's coordinate space.
-    /// y is flipped to UP; NotTracking/Hover samples are dropped.
+    /// Clamp into the app's 0...1, y-up coordinate space and drop outliers.
+    /// The framework already reports y = 0 at the physical bottom edge.
     private func normalize(_ s: TouchSample) -> TouchSample? {
-        let bits = s.state
-        if bits & MTTouchBits.notTracking != 0 || bits & MTTouchBits.hover != 0 {
-            return nil
-        }
-        let size = trackpadSize
-        guard size.width > 1, size.height > 1 else { return nil }
-        let x = s.x / size.width
-        let y = s.y / size.height
-        // Allow a small overshoot beyond the edges, then clamp.
-        guard x >= -0.05, x <= 1.05, y >= -0.05, y <= 1.05 else { return nil }
+        guard s.x.isFinite, s.y.isFinite else { return nil }
+        guard s.x >= -0.25, s.x <= 1.25, s.y >= -0.25, s.y <= 1.25 else { return nil }
         var out = s
-        out.x = min(max(x, 0), 1)
-        out.y = min(max(1 - y, 0), 1)   // flip to y-UP
+        out.x = min(max(s.x, 0), 1)
+        out.y = min(max(s.y, 0), 1)
         return out
     }
 
@@ -350,23 +349,30 @@ final class MTReader {
     /// One `MTDeviceCreateList` call. `force` skips the cheap cached path so
     /// the probe can keep poking the driver after permission changes.
     static func probeDeviceCount() -> Int {
-        scanDevices(MultitouchLibrary.shared, force: true).count
+        let scan = scanDevices(MultitouchLibrary.shared, force: true)
+        return withExtendedLifetime(scan.owner) { scan.devices.count }
     }
 
+    /// Returns the device pointers together with the owning CFArray. The
+    /// caller MUST keep `owner` alive while using any returned pointer.
     private static func scanDevices(_ fns: MultitouchLibrary.Fns?,
-                                    force: Bool = false) -> [MTDeviceRef] {
-        guard let fns else { return [] }
-        guard let cf = fns.createList()?.takeRetainedValue() else { return [] }
+                                    force: Bool = false) -> (devices: [MTDeviceRef], owner: CFArray?) {
+        guard let fns else { return ([], nil) }
+        guard let cf = fns.createList()?.takeRetainedValue() else { return ([], nil) }
         let count = CFArrayGetCount(cf)
-        var out: [MTDeviceRef] = []
-        out.reserveCapacity(count)
+        var all: [MTDeviceRef] = []
+        all.reserveCapacity(count)
         for i in 0..<count {
             guard let raw = CFArrayGetValueAtIndex(cf, i) else { continue }
             let device = UnsafeMutableRawPointer(mutating: raw)
-            // Filter non-trackpad digitizers when the API exists.
-            if let isTP = fns.isTrackpad, !isTP(device) { continue }
-            out.append(device)
+            all.append(device)
         }
-        return out
+        // Prefer built-in trackpad(s); fall back to every device when the
+        // optional predicate is missing or matches nothing.
+        if let isBuiltIn = fns.isBuiltIn {
+            let builtIn = all.filter { isBuiltIn($0) }
+            if !builtIn.isEmpty { return (builtIn, cf) }
+        }
+        return (all, cf)
     }
 }

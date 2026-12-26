@@ -19,6 +19,9 @@ rm -rf "${APP}"
 mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
 cp "${BIN_PATH}" "${APP}/Contents/MacOS/ControlTrackpad"
 cp Resources/Info.plist "${APP}/Contents/Info.plist"
+if [[ -f Resources/AppIcon.icns ]]; then
+    cp Resources/AppIcon.icns "${APP}/Contents/Resources/AppIcon.icns"
+fi
 
 # Ad-hoc code signature. NOTE: with ad-hoc signing, macOS treats every rebuild
 # as a new binary, so Accessibility / Input Monitoring grants must be repeated

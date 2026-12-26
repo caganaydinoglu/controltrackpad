@@ -24,6 +24,16 @@ import os.log
 
 private let log = Logger(subsystem: "com.controltrackpad.app", category: "controller")
 
+/// The pad region a touch sample routes to. `nil` (absence of a zone)
+/// means "center": pointer fallback during a stroke, $1 trail capture
+/// for the gesture feature.
+enum Zone: Hashable {
+    case volume
+    case brightness
+    case topBar
+    case seek
+}
+
 /// Window-less trackpad mode: routes a continuous finger stream into volume,
 /// brightness, top-bar, seek and gesture actions with no UI required.
 ///
@@ -57,6 +67,8 @@ final class ControlPadController {
     /// Extra frames a top-bar slot must be held after the finger leaves
     /// before it fires (guards against accidental brushes).
     private static let topBarConfirmFrames = 3
+    /// Seconds a finger must dwell on a top-bar slot before it fires.
+    private static let topBarDwellSeconds = 0.5
 
     // MARK: Collaborators
 
@@ -137,7 +149,7 @@ final class ControlPadController {
         if settings.showHUD {
             HUD.shared.show(
                 action: "Control Pad Ready",
-                symbol: settings.audioFollowsFinger ? "hand.tap" : "speaker.wave.3"
+                symbol: "speaker.wave.3"
             )
         }
         // Cache the current hardware values so first drags move from truth.
@@ -529,18 +541,13 @@ final class ControlPadController {
 
         // Arm only after the minimum dwell has actually elapsed while the
         // finger rested on the slot.
-        let dwellElapsed = Date().timeIntervalSince(topDwellStart)
-            >= Double(settings.topBarDwellMs) / 1000
+        let dwellElapsed = Date().timeIntervalSince(topDwellStart) >= Self.topBarDwellSeconds
         if topSlotArmed, dwellElapsed {
             topSlotArmed = false
-            if settings.audioFollowsFinger {
-                holdUntilTimeout = true
-            } else {
-                // Finger already left this slot and dwelled out: fire.
-                // (Leave is detected via finger-set change; here the finger
-                // is still down, so we fire on lift.)
-                triggerTopSlot()
-            }
+            // Finger has rested on this slot long enough: fire.
+            // (Leave is detected via finger-set change; here the finger
+            // is still down, so we fire while it dwells.)
+            triggerTopSlot()
         }
     }
 
@@ -568,7 +575,6 @@ final class ControlPadController {
     // MARK: - Pointer fallback (center drag)
 
     private func activatePointerFallback() {
-        guard settings.pointerEnabled else { return }
         pointerActive = true
         zone = nil
         trail = []

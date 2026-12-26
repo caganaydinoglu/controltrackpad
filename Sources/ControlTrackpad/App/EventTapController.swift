@@ -19,14 +19,21 @@ final class EventTapController {
     /// Set to false when the tap is disabled at runtime; mouse events then pass through.
     private(set) var suppressionActive = true
 
-    private var tap: UnsafeMutablePointer<CGEventTap>?
-    private var tapSource: CFMachPort?
+    private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var controlDown = false
-    private var observedTrigger: CGKeyCode = .controlL
+    /// nil = any Control key; otherwise the specific left/right Control key code.
+    private var triggerKeyCode: CGKeyCode?
 
     // Strong self-reference while the C tap callback is alive.
     private static var retained: [ObjectIdentifier: EventTapController] = [:]
+
+    /// Stops every live tap (used by FailSafe on sleep / terminate / signal).
+    static func shutdownAll() {
+        let live = Array(retained.values)
+        retained.removeAll()
+        for controller in live { controller.stop() }
+    }
 
     /// Installs the event tap. Call once at startup; it must exist before the
     /// Control key is observed. Returns false when Accessibility is missing.
@@ -41,9 +48,12 @@ final class EventTapController {
             | (1 << CGEventType.rightMouseUp.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
             | (1 << CGEventType.otherMouseUp.rawValue)
+            | (1 << CGEventType.leftMouseDragged.rawValue)
+            | (1 << CGEventType.rightMouseDragged.rawValue)
+            | (1 << CGEventType.otherMouseDragged.rawValue)
             | (1 << CGEventType.scrollWheel.rawValue)
 
-        let selfPtr = Unmanaged.passRetained(self).toOpaque()
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         Self.retained[ObjectIdentifier(self)] = self
 
         guard let tap = CGEvent.tapCreate(
@@ -57,31 +67,34 @@ final class EventTapController {
                 return controller.handle(type: type, event: event)
             },
             userInfo: selfPtr
-        ) else { return false }
+        ) else {
+            Self.retained.removeValue(forKey: ObjectIdentifier(self))
+            return false
+        }
 
-        tapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), tapSource, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        runLoopSource = tapSource
         self.tap = tap
+        if let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) {
+            runLoopSource = src
+            CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+        }
+        CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
 
     func stop() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
-        tapSource = nil
+        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
         runLoopSource = nil
         tap = nil
         controlDown = false
+        Self.retained.removeValue(forKey: ObjectIdentifier(self))
     }
 
     /// Re-point trigger tracking when the user changes the trigger key.
-    /// `keyCode` is nil for "Off" (feature stays armed on Control only as fallback).
+    /// `nil` = any Control key; otherwise only that Control key (left 59 / right 60).
     func setTrigger(keyCode: CGKeyCode?) {
-        guard let keyCode else { return }
+        triggerKeyCode = keyCode
         controlDown = false
-        observedTrigger = keyCode
     }
 
     // MARK: - Tap callback
@@ -94,10 +107,20 @@ final class EventTapController {
         }
 
         if type == .flagsChanged {
-            let keyCode = CGKeyCode(event.getIntegerValueField == 259 ? event.getIntegerValueField : event.getIntegerValueField)
-            _ = keyCode // (keyCode not needed; we read the flags below)
             let flags = event.flags
-            let held = flags.contains(.maskControl)
+            let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            let held: Bool
+            if let triggerKeyCode {
+                // Ignore flagsChanged for unrelated modifiers (shift, cmd, the
+                // other Control key) while tracking a specific Control key.
+                if keyCode == triggerKeyCode {
+                    held = flags.contains(.maskControl)
+                } else {
+                    held = controlDown
+                }
+            } else {
+                held = flags.contains(.maskControl)
+            }
             if held && !controlDown {
                 controlDown = true
                 suppressionActive = true
@@ -109,28 +132,21 @@ final class EventTapController {
             return Unmanaged.passUnretained(event)
         }
 
-        // Mouse events: suppress only while the trigger is held and only for
-        // trackpad-originated events.
-        if controlDown, suppressionActive {
-            let src = event.source
-            let typeRaw = src.map { Int64(CGEventSourceGetDeviceType($0).rawValue) } ?? -1
-            // deviceType 1 = kCGMouseDeviceTrackpad(1)? Use event field fallback below.
-            if isTrackpadSource(event, sourceType: typeRaw) {
-                return nil // swallow the event
-            }
+        // Mouse events: suppress only while the trigger is held, and only
+        // while a finger is on the built-in trackpad (wired by MainController),
+        // so an external mouse keeps working.
+        if controlDown, suppressionActive, isMouseEvent(type), shouldSuppressMouseEvents() {
+            return nil // swallow the event
         }
         return Unmanaged.passUnretained(event)
     }
 
-    /// Trackpad detection: prefer the private-but-stable source device type;
-    /// fall back to accepting mouse events without a source device
-    /// (injected/coalesced trackpad moves often have none).
-    private func isTrackpadSource(_ event: CGEvent, sourceType: Int64) -> Bool {
-        switch sourceType {
-        case 0: // no separate device (built-in trackpad / injected)
+    private func isMouseEvent(_ type: CGEventType) -> Bool {
+        switch type {
+        case .mouseMoved, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+             .otherMouseDown, .otherMouseUp, .leftMouseDragged, .rightMouseDragged,
+             .otherMouseDragged, .scrollWheel:
             return true
-        case 1: // external mouse -> keep
-            return false
         default:
             return false
         }
@@ -139,7 +155,9 @@ final class EventTapController {
     /// After the tap was silently disabled we cannot trust key state.
     private func failControlState() {
         let flags = NSEvent.modifierFlags
-        let held = flags.contains(.control)
+        // When tracking one specific Control key we cannot tell which key is
+        // down from flags alone; dropping to "not held" is the safe choice.
+        let held = triggerKeyCode == nil && flags.contains(.control)
         if controlDown && !held {
             controlDown = false
             onTriggerUp?()

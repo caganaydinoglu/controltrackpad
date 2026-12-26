@@ -58,7 +58,7 @@ struct HUDView: View {
 }
 
 /// Slim linear meter with a leading icon-free track and rounded fill.
-private struct HUDMeter: View {
+struct HUDMeter: View {
     let value: Double
 
     var body: some View {
@@ -140,7 +140,7 @@ final class HUD {
         lastSize = size
 
         panel.contentView = host
-        panel.setContentSize(size, animate: false)
+        panel.setContentSize(size)
         position(panel: panel, size: size)
         panel.orderFrontRegardless() // never makeKey: do not steal focus
 
@@ -170,8 +170,9 @@ final class HUD {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true           // pure feedback, never clickable
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        // Floats at HUD level: above normal windows, below the Dock menu.
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.hudWindow)))
+        // Floats at status-bar level: above normal windows and the menu bar,
+        // below the Dock and pop-up menus (same tier as system HUDs).
+        panel.level = .statusBar
         panel.isMovable = false
 
         self.panel = panel

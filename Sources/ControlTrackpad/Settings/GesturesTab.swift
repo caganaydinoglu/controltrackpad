@@ -68,7 +68,7 @@ private struct PresetGestureRow: View {
                 if enabled {
                     settings.presetShapeOverrides[shape.name] = shape.defaultAction
                 } else {
-                    settings.presetShapeOverrides[shape.name] = .none
+                    settings.presetShapeOverrides[shape.name] = ActionConfig(kind: .none, value: "")
                 }
             }
         )

@@ -82,13 +82,13 @@ struct TrackpadZonePreview: View {
                     .frame(width: width, height: height * (1 - topThreshold))
                     .offset(x: xMid, y: 0)
 
-                // Left edge volume slider: bottom band of the left edge.
-                zone(color: .green, label: "Vol")
+                // Left edge brightness slider: bottom band of the left edge.
+                zone(color: .yellow, label: "Bri")
                     .frame(width: width * edgeThreshold, height: height * (1 - topThreshold))
                     .offset(x: xMid, y: height * (1 - topThreshold))
 
-                // Right edge brightness slider.
-                zone(color: .yellow, label: "Bri")
+                // Right edge volume slider.
+                zone(color: .green, label: "Vol")
                     .frame(width: width * edgeThreshold, height: height * (1 - topThreshold))
                     .offset(x: xMid + width * (1 - edgeThreshold), y: height * (1 - topThreshold))
 

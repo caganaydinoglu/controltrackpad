@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Builds ControlTrackpad and packages it as a minimal .app bundle.
 # Usage: Scripts/build-app.sh [debug|release]   (default: release)
+# Build artifacts go to an external scratch dir so the repo stays clean.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-release}"
-echo "==> swift build -c ${CONFIG}"
-swift build -c "${CONFIG}"
+SCRATCH="${CONTROLTRACKPAD_SCRATCH:-$HOME/Library/Caches/ControlTrackpad-build}"
 
-BIN_PATH="$(swift build -c "${CONFIG}" --show-bin-path)/ControlTrackpad"
+echo "==> swift build -c ${CONFIG}"
+swift build -c "${CONFIG}" --scratch-path "${SCRATCH}"
+
+BIN_PATH="$(swift build -c "${CONFIG}" --scratch-path "${SCRATCH}" --show-bin-path)/ControlTrackpad"
 APP="build/ControlTrackpad.app"
 
 echo "==> Assembling ${APP}"

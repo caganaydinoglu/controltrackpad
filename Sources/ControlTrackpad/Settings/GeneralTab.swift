@@ -24,8 +24,8 @@ struct GeneralTab: View {
                 }
 
                 SettingsSection(title: "Features") {
-                    Toggle("Volume slider (left edge)", isOn: $settings.volumeEnabled)
-                    Toggle("Brightness slider (right edge)", isOn: $settings.brightnessEnabled)
+                    Toggle("Volume slider (right edge)", isOn: $settings.volumeEnabled)
+                    Toggle("Brightness slider (left edge)", isOn: $settings.brightnessEnabled)
                     Toggle("Top action bar", isOn: $settings.topBarEnabled)
                     Toggle("Media seek (bottom edge)", isOn: $settings.seekEnabled)
                     Toggle("Gesture shortcuts", isOn: $settings.gesturesEnabled)

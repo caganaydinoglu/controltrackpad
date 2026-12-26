@@ -196,9 +196,10 @@ final class AudioController {
             mElement: element
         )
         guard isPropertySettable(device, &address) else { return false }
-        var size = UInt32(MemoryLayout<Float32>.size)
+        let size = UInt32(MemoryLayout<Float32>.size)
+        var v = value
         return AudioObjectSetPropertyData(
-            device, &address, 0, nil, size, &value) == noErr
+            device, &address, 0, nil, size, &v) == noErr
     }
 
     /// Mute state, read from the main element or, failing that, from channel 1.
@@ -252,9 +253,10 @@ final class AudioController {
             mElement: element
         )
         guard isPropertySettable(device, &address) else { return false }
-        var size = UInt32(MemoryLayout<UInt32>.size)
+        let size = UInt32(MemoryLayout<UInt32>.size)
+        var v = value
         return AudioObjectSetPropertyData(
-            device, &address, 0, nil, size, &value) == noErr
+            device, &address, 0, nil, size, &v) == noErr
     }
 
     private static func hasProperty(

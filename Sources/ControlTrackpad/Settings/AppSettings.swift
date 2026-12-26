@@ -16,7 +16,7 @@ struct ActionConfig: Codable, Equatable, Hashable {
     var kind: Kind
     var value: String
 
-    static let none = ActionConfig(kind: .none, value: "")
+    static let empty = ActionConfig(kind: .none, value: "")
 
     var isEmpty: Bool { kind == .none }
 }
@@ -100,6 +100,8 @@ final class AppSettings: ObservableObject {
     @Published var topThreshold: Double { didSet { persist() } }       // 0.70...0.92 normalized height for top zone
     @Published var bottomThreshold: Double { didSet { persist() } }    // 0.08...0.30
     // Feature toggles
+    /// Master switch: when off, ControlTrackpad does not observe or intercept anything.
+    @Published var featureEnabled = true { didSet { persist() } }
     @Published var volumeEnabled = true { didSet { persist() } }
     @Published var brightnessEnabled = true { didSet { persist() } }
     @Published var topBarEnabled = true { didSet { persist() } }
@@ -132,6 +134,7 @@ final class AppSettings: ObservableObject {
             edgeThreshold = saved.edgeThreshold
             topThreshold = saved.topThreshold
             bottomThreshold = saved.bottomThreshold
+            featureEnabled = saved.featureEnabled ?? true
             volumeEnabled = saved.volumeEnabled ?? true
             brightnessEnabled = saved.brightnessEnabled ?? true
             topBarEnabled = saved.topBarEnabled ?? true
@@ -154,6 +157,7 @@ final class AppSettings: ObservableObject {
             topThreshold: topThreshold,
             topSlots: topSlots,
             bottomThreshold: bottomThreshold,
+            featureEnabled: featureEnabled,
             volumeEnabled: volumeEnabled,
             brightnessEnabled: brightnessEnabled,
             topBarEnabled: topBarEnabled,
@@ -175,6 +179,7 @@ final class AppSettings: ObservableObject {
         var topThreshold: Double
         var topSlots: [TopSlot]?
         var bottomThreshold: Double
+        var featureEnabled: Bool?
         var volumeEnabled: Bool?
         var brightnessEnabled: Bool?
         var topBarEnabled: Bool?

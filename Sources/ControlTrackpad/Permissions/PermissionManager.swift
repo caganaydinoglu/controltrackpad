@@ -21,10 +21,14 @@ final class PermissionManager {
     func refresh() {
         let ax = AXIsProcessTrusted()
         let im = Self.checkInputMonitoring()
+        let mt = MTReader.shared.devicePresent || TrackpadProbe.shared.status == .available
         DispatchQueue.main.async {
-            let changed = self.accessibilityGranted != ax || self.inputMonitoringGranted != im
+            let changed = self.accessibilityGranted != ax
+                || self.inputMonitoringGranted != im
+                || self.multiTouchAvailable != mt
             self.accessibilityGranted = ax
             self.inputMonitoringGranted = im
+            self.multiTouchAvailable = mt
             if changed { self.onChange?() }
         }
     }

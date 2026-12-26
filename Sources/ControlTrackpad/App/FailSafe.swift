@@ -4,31 +4,46 @@ import CoreGraphics
 /// Last-resort restoration of the pointer and system state.
 ///
 /// The app manipulates user input (suppressed cursor, pointer warps), so every
-/// exit path must leave the machine in a clean state.
+/// exit path must leave the machine in a clean state. Components register a
+/// reset closure with `register(_:)`; `install(onReset:)` wires the system
+/// notifications and signals that call every registered reset.
 enum FailSafe {
     private static var didInstall = false
+    private static var handlers: [() -> Void] = []
     private static let signalSources = [SIGINT, SIGTERM, SIGHUP].map { MutableWrappedSignalSource(sig: $0) }
+
+    /// Registers a reset closure. Called on the main thread during a reset.
+    static func register(_ handler: @escaping () -> Void) {
+        handlers.append(handler)
+    }
 
     /// Installs exit/terminate observers and signal handlers. Call once on the main thread.
     static func install(onReset: @escaping () -> Void) {
         guard !didInstall else { return }
         didInstall = true
 
+        let reset: () -> Void = {
+            onReset()
+            // Snapshot so a handler that unregisters or mutates state is safe.
+            let current = handlers
+            for handler in current { handler() }
+        }
+
         let notificationCenter = NSWorkspace.shared.notificationCenter
         notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
-        ) { _ in onReset() }
+        ) { _ in reset() }
         notificationCenter.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
-        ) { _ in onReset() }
+        ) { _ in reset() }
         notificationCenter.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { _ in onReset() }
+        ) { _ in reset() }
 
         // SIGINT/SIGTERM/SIGHUP: reset synchronously, then exit with the default behavior.
         for source in signalSources {
             source.install {
-                onReset()
+                reset()
                 exit(0)
             }
         }

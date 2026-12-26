@@ -105,6 +105,9 @@ final class OverlayModel: ObservableObject {
     @Published var liveVisible = false
     /// Static "map" face while the user is studying the zones.
     @Published var guideVisible = false
+    /// Canvas size (the overlay panel's screen size), set by the controller
+    /// whenever the panel is laid out.
+    @Published var canvasSize: CGSize?
 
     var active: Bool { liveVisible || guideVisible }
 }
@@ -151,7 +154,8 @@ enum TrackpadGeometry {
         return [
             .left: NSRect(x: 0, y: 0, width: l, height: 1),
             .right: NSRect(x: 1 - l, y: 0, width: l, height: 1),
-            .top: NSRect(x: 0, y: 1 - t, width: 1, height: t),
+            // y-up: the top zone starts at y = topThreshold.
+            .top: NSRect(x: 0, y: t, width: 1, height: 1 - t),
             .bottom: NSRect(x: 0, y: 0, width: 1, height: b),
         ]
     }
@@ -161,11 +165,11 @@ enum TrackpadGeometry {
 
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
-    let settings: AppSettings
+    @ObservedObject var settings: AppSettings
 
     var body: some View {
-        let size = CGSize(width: max(1, settings.screenWidth),
-                          height: max(1, settings.screenHeight))
+        let fallback = NSScreen.main.map { $0.frame.size } ?? CGSize(width: 1, height: 1)
+        let size = model.canvasSize ?? fallback
         let pad = padRect(in: size)
         ZStack(alignment: .topLeading) {
             if model.guideVisible {
@@ -318,7 +322,8 @@ struct OverlayView: View {
         let slots = Array(settings.topSlots.prefix(5))
         let chip: CGFloat = min(44, (pad.width - 40) / CGFloat(max(slots.count, 1)) - 10)
         return ForEach(Array(slots.enumerated()), id: \.element.id) { index, config in
-            let center = pad.minX + (CGFloat(index) + 1) / CGFloat(slots.count + 1) * pad.width
+            // Equal horizontal slices, matching the drag-zone slot mapping.
+            let center = pad.minX + (CGFloat(index) + 0.5) / CGFloat(max(slots.count, 1)) * pad.width
             VStack(spacing: 4) {
                 Image(systemName: config.symbol)
                     .font(.system(size: chip * 0.4, weight: .medium))
@@ -381,7 +386,7 @@ final class GuideOverlay {
 
     private let panel: NSPanel
     private let settings = AppSettings.shared
-    private var cancellables: Set<AnyCancellable> = []
+    private var hosting: NSHostingView<OverlayView>?
 
     private init() {
         panel = NSPanel(
@@ -395,27 +400,12 @@ final class GuideOverlay {
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusBarWindow)) - 1)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.isReleasedWhenClosed = false
 
-        model.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] in
-                self?.scheduleLayout()
-            }
-            .store(in: &cancellables)
-
-        // Keep slot/threshold edits live in the diagram.
-        settings.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] in
-                guard let self, self.model.active else { return }
-                DispatchQueue.main.async { self.reloadContent() }
-            }
-            .store(in: &cancellables)
-
-        reloadContent()
+        installContentIfNeeded()
+        model.canvasSize = panel.frame.size
     }
 
     /// Shows the live gesture indicator (no-op when the user disabled it).
@@ -427,7 +417,6 @@ final class GuideOverlay {
             self.model.trail = trail
             let wantLive = mode.overlayZone != nil
                 || mode == .armed
-                || mode == .topBar
                 || mode == .pointer
                 || mode == .drawing
             if wantLive && !self.model.liveVisible {
@@ -441,11 +430,11 @@ final class GuideOverlay {
         if Thread.isMainThread { onMain() } else { DispatchQueue.main.sync(execute: onMain) }
     }
 
-    /// Opens the static "map" until `hide()` (bound to Escape and the menu).
+    /// Opens the static "map" until `hide()` (bound to the menu).
     func show() {
         let onMain = {
             self.model.guideVisible = true
-            self.present()
+            self.present(allowWhenDisabled: true)
         }
         if Thread.isMainThread { onMain() } else { DispatchQueue.main.async(execute: onMain) }
     }
@@ -470,38 +459,33 @@ final class GuideOverlay {
 
     // MARK: Private
 
-    private var pendingLayout = false
-
-    private func scheduleLayout() {
-        guard !pendingLayout else { return }
-        pendingLayout = true
-        DispatchQueue.main.async {
-            self.pendingLayout = false
-            self.layoutPanel()
-        }
-    }
-
-    private func present() {
-        guard settings.showGuideOverlay else { return }
+    private func present(allowWhenDisabled: Bool = false) {
+        guard allowWhenDisabled || settings.showGuideOverlay else { return }
+        installContentIfNeeded()
         layoutPanel()
         panel.orderFrontRegardless()
     }
 
-    private func layoutPanel() {
-        let screen = settings.screenWidth > 1
-            ? NSScreen.screens.first(where: {
-                abs($0.frame.width - settings.screenWidth) < 1
-                    && abs($0.frame.height - settings.screenHeight) < 1
-            }) ?? NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
-            : NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
-        panel.setFrame(screen.frame, display: true)
-        reloadContent()
+    private func installContentIfNeeded() {
+        guard hosting == nil else { return }
+        let view = OverlayView(model: model, settings: settings)
+        let host = NSHostingView(rootView: view)
+        host.autoresizingMask = [.width, .height]
+        panel.contentView = host
+        hosting = host
     }
 
-    private func reloadContent() {
-        let frame = panel.frame
-        let view = OverlayView(model: model, settings: AppSettings.shared)
-            .frame(width: frame.width, height: frame.height)
-        panel.contentView = NSHostingView(rootView: view)
+    private func layoutPanel() {
+        // The overlay covers the screen the cursor is on (falls back to main).
+        let cursor = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(cursor, $0.frame, false) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+            ?? NSScreen()
+        panel.setFrame(screen.frame, display: true)
+        hosting?.frame = NSRect(origin: .zero, size: screen.frame.size)
+        if model.canvasSize != screen.frame.size {
+            model.canvasSize = screen.frame.size
+        }
     }
 }

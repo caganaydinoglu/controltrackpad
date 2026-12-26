@@ -1,0 +1,124 @@
+import SwiftUI
+
+/// Edge and top-zone tuning with a live trackpad preview.
+struct ZonesTab: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SettingsSection(
+                    title: "Sensitivity",
+                    footer: "Thresholds are a share of the trackpad surface. Smaller edge bands are easier to trigger by accident; larger bands need a firmer reach to the edge."
+                ) {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                        GridRow {
+                            Text("Edge band width")
+                            Slider(value: $settings.edgeThreshold, in: 0.05...0.30)
+                            Text(settings.edgeThreshold, format: .percent.precision(.fractionLength(0)))
+                                .font(.body.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .trailing)
+                        }
+                        GridRow {
+                            Text("Top zone height")
+                            Slider(value: $settings.topThreshold, in: 0.70...0.92)
+                            Text(settings.topThreshold, format: .percent.precision(.fractionLength(0)))
+                                .font(.body.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .trailing)
+                        }
+                        GridRow {
+                            Text("Bottom zone height")
+                            Slider(value: $settings.bottomThreshold, in: 0.08...0.30)
+                            Text(settings.bottomThreshold, format: .percent.precision(.fractionLength(0)))
+                                .font(.body.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                }
+
+                SettingsSection(
+                    title: "Zone preview",
+                    footer: "Approximate layout of the Control Mode zones on your trackpad."
+                ) {
+                    TrackpadZonePreview(
+                        edgeThreshold: settings.edgeThreshold,
+                        topThreshold: settings.topThreshold,
+                        bottomThreshold: settings.bottomThreshold
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+}
+
+/// Schematic top-down drawing of the trackpad with its Control Mode zones.
+/// Geometry uses the same normalized coordinates as the engine (y = 0 at the
+/// bottom edge, matching the multitouch driver).
+struct TrackpadZonePreview: View {
+    var edgeThreshold: Double
+    var topThreshold: Double
+    var bottomThreshold: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            // Keep a trackpad-like 1.6:1 aspect ratio inside the given width.
+            let width = min(proxy.size.width, 320)
+            let height = width / 1.6
+            let xMid = (proxy.size.width - width) / 2
+
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1.5))
+                    .frame(width: width, height: height)
+                    .offset(x: xMid)
+
+                // Top action bar: normalized y above topThreshold.
+                zone(color: .blue, label: "Bar")
+                    .frame(width: width, height: height * (1 - topThreshold))
+                    .offset(x: xMid, y: 0)
+
+                // Left edge volume slider: bottom band of the left edge.
+                zone(color: .green, label: "Vol")
+                    .frame(width: width * edgeThreshold, height: height * (1 - topThreshold))
+                    .offset(x: xMid, y: height * (1 - topThreshold))
+
+                // Right edge brightness slider.
+                zone(color: .yellow, label: "Bri")
+                    .frame(width: width * edgeThreshold, height: height * (1 - topThreshold))
+                    .offset(x: xMid + width * (1 - edgeThreshold), y: height * (1 - topThreshold))
+
+                // Bottom seek strip.
+                zone(color: .purple, label: "Seek")
+                    .frame(width: width, height: height * bottomThreshold)
+                    .offset(x: xMid, y: height * (1 - bottomThreshold))
+
+                // Center gesture area.
+                Text("Gesture area")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(width: width * (1 - 2 * edgeThreshold), height: height * (1 - topThreshold - bottomThreshold))
+                    .offset(
+                        x: xMid + width * edgeThreshold,
+                        y: height * (1 - topThreshold) + height * bottomThreshold
+                    )
+            }
+            .frame(width: proxy.size.width, height: max(height, proxy.size.height))
+        }
+        .frame(height: 160)
+    }
+
+    private func zone(color: Color, label: String) -> some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(color.opacity(0.25))
+            .overlay(
+                Text(label)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(color)
+            )
+    }
+}

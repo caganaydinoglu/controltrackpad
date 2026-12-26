@@ -34,8 +34,9 @@ struct AboutTab: View {
                         GridRow {
                             Text("Source")
                                 .foregroundStyle(.secondary)
-                            Link("github.com/controltrackpad/controltrackpad",
-                                 url: URL(string: "https://github.com/controltrackpad/controltrackpad")!)
+                            Link(destination: URL(string: "https://github.com/controltrackpad/controltrackpad")!) {
+                                Text("github.com/controltrackpad/controltrackpad")
+                            }
                         }
                         GridRow {
                             Text("License")

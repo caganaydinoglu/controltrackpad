@@ -9,8 +9,8 @@ struct ActionEditor: View {
     var body: some View {
         HStack(spacing: 8) {
             Picker("Action", selection: kindBinding) {
-                ForEach(ActionKind.allCases) { kind in
-                    Text(kind.displayName).tag(kind)
+                ForEach(ActionConfig.Kind.allCases, id: \.self) { kind in
+                    Text(Self.displayName(for: kind)).tag(kind)
                 }
             }
             .labelsHidden()
@@ -24,7 +24,7 @@ struct ActionEditor: View {
             case .preset:
                 Picker("Preset", selection: presetBinding) {
                     Text("Choose…").tag(Optional<PresetAction>.none)
-                    ForEach(PresetAction.allCases) { preset in
+                    ForEach(PresetAction.allCases, id: \.self) { preset in
                         Label(preset.displayName, systemImage: preset.symbolName).tag(Optional(preset))
                     }
                 }
@@ -42,12 +42,12 @@ struct ActionEditor: View {
             case .shell:
                 TextField("Shell command", text: valueBinding)
                     .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced)
+                    .font(.body.monospaced())
             }
         }
     }
 
-    private var kindBinding: Binding<ActionKind> {
+    private var kindBinding: Binding<ActionConfig.Kind> {
         Binding(
             get: { action.kind },
             set: { newKind in
@@ -69,6 +69,17 @@ struct ActionEditor: View {
             get: { PresetAction(rawValue: action.value) },
             set: { action = ActionConfig(kind: .preset, value: $0?.rawValue ?? "") }
         )
+    }
+
+    /// User-facing label for an action kind.
+    private static func displayName(for kind: ActionConfig.Kind) -> String {
+        switch kind {
+        case .none: return "None"
+        case .preset: return "Preset"
+        case .openApp: return "Open app"
+        case .shortcut: return "Shortcut"
+        case .shell: return "Shell command"
+        }
     }
 
     private func browseForApp() {
@@ -165,7 +176,7 @@ struct KeyCaptureField: NSViewRepresentable {
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
             guard let first = chars.unicodeScalars.first, first.value >= 32, first.value != 127 else { return }
 
-            var key = Character(first)
+            var key = String(first)
             if let special = Self.specialKeyName(keyCode: event.keyCode) {
                 key = special
             }
@@ -197,7 +208,7 @@ struct KeyCaptureField: NSViewRepresentable {
             prompt.stringValue = recording ? "Press keys…" : "Click to record"
         }
 
-        private static func specialKeyName(keyCode: UInt16) -> Character? {
+        private static func specialKeyName(keyCode: UInt16) -> String? {
             switch keyCode {
             case 36: return "return"
             case 48: return "tab"

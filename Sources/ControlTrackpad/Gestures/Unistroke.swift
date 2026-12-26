@@ -122,7 +122,10 @@ enum UnistrokeRecognizer {
             }
             best = min(best, d1, d2)
         }
-        return best * sqrtf(scaleFactor)
+        // $1 normalizes the averaged distance by sqrt(squareSize) so results fall
+        // in roughly 0...2 for good matches, which is what `recognize`'s threshold
+        // (default 2.0) and the score formula are calibrated against.
+        return best / sqrtf(scaleFactor)
     }
 
     /// Average point-by-point Euclidean distance between two equal-length point

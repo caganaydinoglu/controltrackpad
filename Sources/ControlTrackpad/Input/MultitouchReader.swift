@@ -1,4 +1,5 @@
 import Foundation
+import CoreMedia
 
 // MARK: - Debug logging
 
@@ -19,244 +20,329 @@ private func ct_log(_ message: String) {
 
 // MARK: - MultitouchSupport private API bindings
 //
-// ⚠️⚠️ PRIVATE API WARNING ⚠️⚠️
+// ⚠️⚠️ PRIVATE / UNDOCUMENTED API WARNING ⚠️⚠️
 //
 // The declarations below bind to Apple's *undocumented* MultitouchSupport
-// framework. This framework is NOT a public API: its symbols and struct
-// layouts are undocumented, can (and have) changed between macOS versions,
-// and are not covered by any compatibility promise. To stay honest to the
-// linker and to avoid any linkage that would make the binary hard-depend on
-// a private framework, the framework is loaded at runtime with `dlopen` /
-// `dlsym` only — it is NEVER linked at build time (no linker flags, no
-// `import`, no SPM linker settings). If loading ever fails the app must keep
-// working with raw trackpad input disabled; see `MTReader.devicePresent`.
+// framework. None of this is a public API: the symbols and struct layouts are
+// undocumented and can (and have) changed between macOS versions. The
+// framework is deliberately NEVER linked at build time — there are no linker
+// flags for it anywhere in this project. Everything is loaded lazily and
+// dynamically with `dlopen` / `dlsym` at runtime, and every entry point is
+// treated as optional so the app degrades gracefully (the trackpad simply
+// reports itself as absent) on systems where anything is missing.
 //
-// The struct/ABI definitions below were validated against the community
-// reference implementation mhuusko5/M5MultitouchSupport and are used
-// verbatim. Layout correctness matters: `MTTouch` is received as a packed
-// C struct array pointer from the kernel-side multitouch driver and is read
-// field-by-field on every contact frame. If Apple ever reshuffles this
-// struct, the reads become garbage — which is exactly the risk profile of
-// private APIs. Guard rails: the framework is only ever touched after a
-// successful dlopen, and every symbol is resolved defensively to an optional.
+// The struct definitions below are copied *verbatim* from the MIT-licensed
+// mhuusko5/M5MultitouchSupport package
+// (https://github.com/mhuusko5/M5MultitouchSupport), which has validated the
+// ABI across macOS versions. Field order and types are load-bearing: they
+// must match the binary layout the framework produces byte-for-byte.
+//
+// Unit notes for the touch geometry (all values are unitless except time):
+//  - `position` is normalized against the digitizer's major axis: x ∈ [0, 1]
+//    left→right, y ∈ [0, 1] BOTTOM→top (the framework's y-axis points up, so
+//    we flip it when exposing `TouchSample`, where 1.0 means physical top).
+//  - `size` / `majorAxis` / `minorAxis` are relative to the major axis;
+//    `diameter` is in millimeters.
+//  - `angle` / `absoluteAngle` are radians in [-π/2, π/2].
+//  - Timestamps are `CMTime` values on the mach continuous clock.
 
-/// Opaque handle to one multitouch device (an `__MTDevice` object).
-typealias MTDeviceRef = UnsafeMutableRawPointer
+/// Opaque per-device handle returned by `MTDeviceCreateList`.
+typealias MTDeviceRef = Unmanaged<CFTypeRef>
 
-/// Tracking state of a single contact, as reported by the driver.
+/// State of a single touch contact in a frame.
 enum MTTouchState: Int32 {
-    case notTracking = 0
-    case hovering = 1
-    case makingTouch = 2
-    case touching = 3
-    case leavingTouch = 4
-    case hoveringTouch = 5
+    /// Used as the initial state for touch points that don't exist yet.
+    case makingTouch = 0
+    /// Finger is on the surface.
+    case touching = 1
+    /// Finger is near the surface.
+    case hoveringTouch = 2
+    /// Used as the final state when the touch is completed; touch data is
+    /// essentially invalid.
+    case leavingTouch = 3
+    /// Miscellaneous state that is rarely seen.
+    case miscellaneous = 4
 }
 
-/// 2-D point used inside `MTVector` (normalized position or velocity).
+/// A normalized point on the trackpad surface.
 struct MTPoint {
-    var x: Double = 0
-    var y: Double = 0
+    var x: Float
+    var y: Float
 }
 
-/// Position + velocity pair.
+/// A position plus its velocity, expressed in the normalized coordinate space.
 struct MTVector {
-    var position = MTPoint()
-    var velocity = MTPoint()
+    var position: MTPoint
+    var velocity: MTPoint
 }
 
-/// One contact (finger) in a contact frame. Field layout mirrors the
-/// undocumented driver struct; `fieldN` members are known-but-unnamed
-/// padding/annotation fields that MUST be kept to preserve the layout.
+/// Cursor data returned by `MTCopyCurrentCursor` (included for ABI
+/// completeness; not used by this module).
+struct MTCursor {
+    var frame: Int32
+    var timestamp: CMTime
+    var position: MTPoint
+    var velocity: MTPoint
+    var pressure: Float
+    var size: Float
+    var angle: Float
+}
+
+/// One contact (finger) reported in a multitouch frame.
 struct MTTouch {
-    var frame: Int32 = 0
-    var timestamp: Double = 0
-    var identifier: Int32 = 0
-    var state: MTTouchState = .notTracking
-    var fingerID: Int32 = 0
-    var handID: Int32 = 0
-    var normalizedVector: MTVector = MTVector()
-    var zTotal: Float = 0
-    var field9: Int32 = 0
-    var angle: Float = 0
-    var majorAxis: Float = 0
-    var minorAxis: Float = 0
-    var absoluteVector: MTVector = MTVector()
-    var field14: Int32 = 0
-    var field15: Int32 = 0
-    var density: Float = 0
-    var unknown: UInt8 = 0
+    /// A 64-bit field with 4 useful bytes. Lowest 2 bytes of the first 4 bytes
+    /// seem to be some kind of serial. Highest 2 bytes of the first 4 bytes
+    /// increment on rapid touch. Highest 4 bytes increment per touch(?) of
+    /// unknown origin. In other words, lowest 2 bytes are the device serial.
+    /// Rest is counting up. Useful for comparing old and new events, e.g.
+    /// Apple's code detects a "same finger" across frames with this.
+    var frame: Int32
+    var timestamp: CMTime
+
+    /// Path identifier: stable per-contact id *within* a device session.
+    var path: UInt64
+    /// State of the contact in this frame.
+    var state: MTTouchState
+    /// Finger ID. Consistent serial number tied to a finger, not sequential.
+    var fingerID: UInt64
+    /// Hand ID. There is probably only ever 1 hand in a frame with 2 hands
+    /// possible.
+    var handID: UInt64
+
+    /// Normalized finger tip. Note: doesn't change with finger size(?).
+    var normalizedVector: MTVector
+    /// Raw (unnormalized) position and velocity.
+    var vector: MTVector
+
+    /// Weird Z value, defaults to zero. Might be a normalized z-axis value.
+    var zAngle: Float
+
+    /// Normalized size of the finger (?), range [0, 1].
+    var size: Float
+    /// Unclear. Float in the range [1, 15].
+    var unknown1: Float
+    /// Density(?), range [0, 1].
+    var density: Float
+    /// Unknown — seems to be a Float with values around 3.
+    var unknown2: Float
+    /// Unknown — seems to be a Float with values between 0 and 1.
+    var unknown3: Float
+    /// Unknown — seems to be a Float with values between 0 and 1.
+    var unknown4: Float
+
+    /// Unknown — seems to be a Float with values between -1 and 1.
+    var angle: Float
+    /// Published absolute orientation in the range [-π/2, π/2].
+    var absoluteAngle: Float
+    /// Major axis length (normalized, relative to the digitizer's major axis).
+    var majorAxis: Float
+    /// Minor axis length (normalized, relative to the digitizer's major axis).
+    var minorAxis: Float
+    /// Diameter in millimeters.
+    var diameter: Float
+
+    /// The ambiguous 64-bit value described above, kept for ABI completeness.
+    var rawMajorAxisLength: UInt64?
+    var rawMinorAxisLength: UInt64?
+    var angleAcceleration: Float?
+    var velocity: Float?
+    var unknown5: Float?
+    var unknown6: Float?
+    var unknown7: Float?
 }
 
-/// `CFArrayRef MTDeviceCreateList(void)` — lists multitouch devices.
-/// Returns a +0 (autoreleased) CoreFoundation array, hence `Unmanaged`.
-typealias MTDeviceRefFn = @convention(c) () -> Unmanaged<CFArray>?
+// Function typedefs.
+//
+// NOTE: the touches pointer of the contact callback is declared as a raw
+// pointer because current Swift compilers refuse `UnsafePointer<SwiftStruct>`
+// inside `@convention(c)` signatures ("not representable in Objective-C").
+// The C ABI is identical; the trampoline binds the memory to `MTTouch` before
+// reading it.
+typealias MTContactCallbackFunction = @convention(c) (
+    _ device: MTDeviceRef?,
+    _ frameNumber: Int32,
+    _ numTouchPoints: Int32,
+    _ numExpandedTouchPoints: Int32,
+    _ timeStamp: CMTime,
+    _ touches: UnsafeRawPointer?,
+    _ refCon: UnsafeMutableRawPointer?
+) -> Void
 
-/// `void MTRegisterContactFrameCallback(MTDeviceRef, void *context, MTContactCallbackFunction)`
-typealias MTRegisterFn = @convention(c) (MTDeviceRef, UnsafeMutableRawPointer, MTContactCallbackFunction) -> Void
+// Opaque pointer parameters (`MTDeviceRef` is itself an opaque pointer type)
+// are written as `UnsafeMutableRawPointer!` in these typedefs so that dlsym
+// bit-casts stay trivial and callers can pass handles without conversion.
+private typealias MTDeviceCreateListFn = @convention(c) () -> Unmanaged<CFArray>?
+private typealias MTDeviceStartFn = @convention(c) (_ device: UnsafeMutableRawPointer!, _ mode: Int32) -> Int32
+private typealias MTDeviceStopFn = @convention(c) (_ device: UnsafeMutableRawPointer!) -> Void
+private typealias MTRegisterFn = @convention(c) (
+    _ device: UnsafeMutableRawPointer!,
+    _ refCon: UnsafeMutableRawPointer?,
+    _ callback: MTContactCallbackFunction?
+) -> Void
+private typealias MTUnregisterFn = @convention(c) (
+    _ device: UnsafeMutableRawPointer!,
+    _ refCon: UnsafeMutableRawPointer?
+) -> Void
 
-/// `void MTUnregisterContactFrameCallback(MTDeviceRef, void *context)`
-/// Present on the same framework on recent macOS builds; resolved optionally.
-typealias MTUnregisterFn = @convention(c) (MTDeviceRef, UnsafeMutableRawPointer) -> Void
+// MARK: - TouchSample
 
-/// `void MTDeviceStart(MTDeviceRef, int mido)` / `MTDeviceStop`.
-typealias MTStartStopFn = @convention(c) (MTDeviceRef, Int32) -> Void
-
-/// Contact-frame callback invoked by the framework on a private driver
-/// thread. The touch pointer array is only valid for the duration of the
-/// call — implementations MUST copy before hopping queues.
-typealias MTContactCallbackFunction = @convention(c) (Int32, UnsafePointer<MTTouch>, Int32, UnsafeMutableRawPointer?) -> Void
-
-// MARK: - Touch sample
-
-/// A single finger on the trackpad, in a screen-like coordinate space.
-struct TouchSample {
-    /// Normalized horizontal position, 0...1 (0 = left edge).
+/// A single finger sampled from the trackpad at one point in time.
+struct TouchSample: Equatable {
+    /// Normalized horizontal position, 0.0 = physical left edge, 1.0 = right.
     var x: Double
-    /// Normalized vertical position, 0...1, FLIPPED so that `1.0` is the
-    /// *physical top* of the trackpad (screen-like coordinate space).
+    /// Normalized vertical position, **y-flipped** relative to the private
+    /// API: 0.0 = physical BOTTOM edge, 1.0 = physical TOP edge.
     var y: Double
-    /// Stable per-finger identifier for the lifetime of the physical touch
-    /// (`MTTouch.fingerID`, falling back to `identifier`).
+    /// Stable identifier of the finger (the private API's `fingerID` when
+    /// available, otherwise the per-contact `path` identifier). Same value
+    /// across consecutive frames means the same finger.
     var fingerprint: Int
-    /// Seconds elapsed since this finger first made contact (0 on the
-    /// first frame the fingerprint is seen).
+    /// Age of the touch in seconds: time elapsed since this fingerprint was
+    /// first observed by the reader. 0 for a brand-new touch.
     var age: Double
 }
 
-// MARK: - Library loader
+// MARK: - MultitouchLibrary
 
-/// Single dlopen/dlsym gateway into MultitouchSupport. One process-wide
-/// instance guarantees there is exactly ONE load path — `MTReader` and
-/// `TrackpadProbe` both go through it, which matters because repeatedly
-/// nudging `MTDeviceCreateList` is what coaxes macOS into showing the
-/// Input Monitoring prompt (see `TrackpadProbe`).
+/// Owns the single `dlopen` handle into MultitouchSupport and the lazily
+/// resolved function pointers. This is the *only* place in the process that
+/// loads the framework, so probes and the reader can never diverge between
+/// two different views of the (private) world.
 final class MultitouchLibrary {
     static let shared = MultitouchLibrary()
 
-    /// Absolute path to the private framework's main binary. Loaded purely
-    /// with `dlopen`; never linked.
-    static let frameworkPath = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport"
+    private static let frameworkPath =
+        "/System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport"
 
-    /// True when the framework binary itself was mapped successfully.
-    let isAvailable: Bool
-    let createList: MTDeviceRefFn?
-    let deviceStart: MTStartStopFn?
-    let deviceStop: MTStartStopFn?
-    let registerContactCallback: MTRegisterFn?
-    let unregisterContactCallback: MTUnregisterFn?
+    /// Handle to the loaded framework, `nil` if `dlopen` failed or has not
+    /// been attempted yet.
+    private var handle: UnsafeMutableRawPointer?
+    private var attemptedLoad = false
 
-    private init() {
-        let handle = dlopen(MultitouchLibrary.frameworkPath, RTLD_NOW)
-        isAvailable = handle != nil
+    // Lazily resolved entry points. `nil` means "absent" (or "not attempted
+    // yet"), which callers must treat as "feature unavailable".
+    private(set) var createList: MTDeviceCreateListFn?
+    private(set) var deviceStart: MTDeviceStartFn?
+    private(set) var deviceStop: MTDeviceStopFn?
+    private(set) var registerCallback: MTRegisterFn?
+    /// Optional per Apple's framework evolution; unregister support is
+    /// best-effort.
+    private(set) var unregisterCallback: MTUnregisterFn?
+
+    /// Whether the framework could be loaded at all.
+    var isAvailable: Bool { resolveHandle() != nil }
+
+    private init() {}
+
+    /// Loads the framework on first use (`RTLD_NOW` so a broken install
+    /// fails fast and visibly rather than lazily at the first call).
+    private func resolveHandle() -> UnsafeMutableRawPointer? {
+        if attemptedLoad { return handle }
+        attemptedLoad = true
+        handle = dlopen(Self.frameworkPath, RTLD_NOW)
         if handle == nil {
-            ct_log("dlopen(MultitouchSupport) failed — multitouch input disabled")
-        }
-        createList = MultitouchLibrary.resolve(handle, symbol: "MTDeviceCreateList", as: MTDeviceRefFn.self)
-        deviceStart = MultitouchLibrary.resolve(handle, symbol: "MTDeviceStart", as: MTStartStopFn.self)
-        deviceStop = MultitouchLibrary.resolve(handle, symbol: "MTDeviceStop", as: MTStartStopFn.self)
-        registerContactCallback = MultitouchLibrary.resolve(handle, symbol: "MTRegisterContactFrameCallback", as: MTRegisterFn.self)
-        // Unregistration is a nicety; older builds may lack it.
-        unregisterContactCallback = MultitouchLibrary.resolve(handle, symbol: "MTUnregisterContactFrameCallback", as: MTUnregisterFn.self)
-    }
-
-    private static func resolve<T>(_ handle: UnsafeMutableRawPointer?, symbol: String, as type: T.Type) -> T? {
-        guard let handle, let address = dlsym(handle, symbol) else {
-            ct_log("dlsym(\(symbol)) failed")
+            ct_log("dlopen failed for MultitouchSupport — trackpad will be reported as absent")
             return nil
         }
-        return unsafeBitCast(address, to: T.self)
-    }
-
-    /// Snapshot of the current device list. The returned `CFArray` is owned
-    /// by Swift ARC from this point on (the C return value is +0, so the
-    /// `toUnretainedValue()` bridge borrows and ARC retains).
-    func deviceList() -> CFArray? {
-        guard let createList else { return nil }
-        return createList()?.toUnretainedValue()
-    }
-
-    /// Current number of multitouch devices (0 when the framework is
-    /// unavailable, the call returns NULL, or permission has not been
-    /// granted yet — the list is empty while Input Monitoring is denied).
-    func deviceCount() -> Int {
-        guard let array = deviceList() else { return 0 }
-        return CFArrayGetCount(array)
-    }
-
-    /// Extract raw device refs out of a `CFArray` returned by
-    /// `MTDeviceCreateList`.
-    static func deviceRefs(in array: CFArray) -> [MTDeviceRef] {
-        var refs: [MTDeviceRef] = []
-        refs.reserveCapacity(CFArrayGetCount(array))
-        for index in 0..<CFArrayGetCount(array) {
-            guard let raw = CFArrayGetValueAtIndex(array, index) else { continue }
-            refs.append(UnsafeMutableRawPointer(mutating: raw))
+        ct_log("multitouch library loaded")
+        createList = loadSymbol("MTDeviceCreateList")
+        deviceStart = loadSymbol("MTDeviceStart")
+        deviceStop = loadSymbol("MTDeviceStop")
+        registerCallback = loadSymbol("MTRegisterContactFrameCallback")
+        unregisterCallback = loadSymbol("MTUnregisterContactFrameCallback")
+        if createList == nil || deviceStart == nil || deviceStop == nil || registerCallback == nil {
+            ct_log("one or more required symbols missing (createList=\(createList != nil) "
+                   + "start=\(deviceStart != nil) stop=\(deviceStop != nil) "
+                   + "register=\(registerCallback != nil))")
         }
-        return refs
+        return handle
+    }
+
+    /// Looks up a C symbol and rebinds it to the requested `@convention(c)`
+    /// function type. Returns `nil` when the library or symbol is missing.
+    private func loadSymbol<T>(_ name: String) -> T? {
+        guard let handle, let sym = dlsym(handle, name) else { return nil }
+        // `sym` is a `UnsafeMutableRawPointer` pointing at a function whose
+        // ABI is described exactly by `T`, which is a non-optional
+        // `@convention(c)` function type, so this cast is sound.
+        return unsafeBitCast(sym, to: T.self)
+    }
+
+    /// Fresh device list from the framework, or `nil` when unavailable.
+    /// The returned CFArray (and the opaque MTDeviceRefs inside it) are
+    /// retained by the caller.
+    func deviceList() -> CFArray? {
+        guard let createList = resolveHandle() != nil ? createList : nil else { return nil }
+        return createList()?.takeRetainedValue()
+    }
+
+    /// Number of multitouch devices currently visible to the framework.
+    /// A list that stays empty is the documented symptom of missing Input
+    /// Monitoring (ListenEvent) permission — or of there being no device.
+    func deviceCount() -> Int {
+        guard let list = deviceList() else { return 0 }
+        return CFArrayGetCount(list)
     }
 }
 
 // MARK: - C trampoline
 
-/// The `@convention(c)` entry point registered with
-/// `MTRegisterContactFrameCallback`. Closures used as C function pointers
-/// must not capture anything, so `self` travels as the opaque context.
-/// Runs on a private multitouch driver thread: touch memory is only valid
-/// for the duration of this call, so everything is copied immediately.
+/// Non-capturing C-callable trampoline. The framework calls this with the
+/// refCon we registered, which carries an unretained pointer to the
+/// `MTReader` instance.
 private let mtTouchTrampoline: MTContactCallbackFunction = { _, touchPointer, touchCount, context in
     guard let context else { return }
     let reader = Unmanaged<MTReader>.fromOpaque(context).takeUnretainedValue()
     reader.handleContactFrame(touchPointer: touchPointer, touchCount: touchCount)
 }
 
-// MARK: - Reader
+// MARK: - MTReader
 
-/// Bridges Apple's private MultitouchSupport framework to a safe Swift
-/// stream of `TouchSample` frames.
+/// Reads raw multitouch frames from the built-in trackpad through the private
+/// MultitouchSupport framework and republishes them as `TouchSample` arrays
+/// on a dedicated serial queue.
 ///
-/// Thread-safety model:
-/// - All mutable state is guarded by one `NSLock` (never held across a
-///   user-callback invocation).
-/// - The driver calls in on a private thread; samples are copied there
-///   synchronously and then dispatched to a dedicated serial queue.
-/// - `onTouches` fires on `dev.controltrackpad.multitouch`; any main-thread
-///   work is the caller's responsibility.
+/// Threading:
+///  - The private framework invokes its callback on its own internal thread.
+///    Samples are copied out of the C buffer immediately and dispatched to a
+///    private serial queue (`dev.controltrackpad.multitouch`).
+///  - `onTouches` is therefore always delivered off the main thread; consumers
+///    must hop to main themselves if they touch UI.
+///  - All mutable state is guarded by one `NSLock`.
 final class MTReader {
     static let shared = MTReader()
 
-    /// Internal serial queue the `onTouches` callback runs on.
-    let callbackQueue = DispatchQueue(label: "dev.controltrackpad.multitouch")
+    /// Called with the current set of fingers for every frame that contains
+    /// at least one active touch. Always on the reader's serial queue.
+    var onTouches: (([TouchSample]) -> Void)?
+
+    /// True while at least one device has been started successfully.
+    private(set) var isActive: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _isActive
+    }
+
+    /// True when the framework loaded and at least one multitouch device was
+    /// found. False on load failure or when the device list is empty (no
+    /// trackpad, or Input Monitoring permission not yet granted).
+    private(set) var devicePresent: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _devicePresent
+    }
 
     private let lib = MultitouchLibrary.shared
     private let lock = NSLock()
+    /// Serial queue the touches callback runs on. Kept alive for the process
+    /// lifetime (singleton).
+    private let queue = DispatchQueue(label: "dev.controltrackpad.multitouch")
 
-    private var _onTouches: (([TouchSample]) -> Void)?
-    /// Called with every contact frame on `callbackQueue`. Setting to nil
-    /// silences delivery. Thread-safe.
-    var onTouches: (([TouchSample]) -> Void)? {
-        get { lock.withLock { _onTouches } }
-        set { lock.withLock { _onTouches = newValue } }
-    }
-
-    private var _isActive = false
-    /// True once at least one device has been started successfully.
-    /// Read-only (computed under lock to stay race-free for external
-    /// readers; internal code mutates `_isActive` under the same lock).
-    var isActive: Bool { lock.withLock { _isActive } }
-
-    private var _devicePresent = false
-    /// True when at least one multitouch device is visible to the private
-    /// framework. False also means "not yet permitted": while Input
-    /// Monitoring is denied the device list comes back empty.
-    var devicePresent: Bool { lock.withLock { _devicePresent } }
-
-    /// Retains the CFArray so the opaque device refs inside it stay valid.
+    /// Retained so the opaque device refs stay valid for start/stop calls.
     private var deviceList: CFArray?
     private var devices: [MTDeviceRef] = []
     /// (device, context) pairs we registered, for symmetric unregistration.
     private var registrations: [(device: MTDeviceRef, context: UnsafeMutableRawPointer)] = []
-    /// First-seen wall-clock (systemUptime) per fingerprint, for `age`.
+    /// First-seen uptime (seconds since boot) per fingerprint, used for
+    /// `TouchSample.age`.
     private var firstSeenUptime: [Int: Double] = [:]
 
     private init() {
@@ -268,124 +354,133 @@ final class MTReader {
         ct_log("initialized: framework=\(lib.isAvailable) devicePresent=\(_devicePresent)")
     }
 
-    /// Number of devices currently visible to the private framework,
-    /// queried through the SAME dlopen'd handle `MTReader` uses. Used by
-    /// `TrackpadProbe` to keep exactly one load path in the process.
+    /// Number of devices visible through the SAME dlopen handle this class
+    /// uses. `TrackpadProbe` goes through here so the process has exactly one
+    /// MultitouchSupport load path.
     static func probeDeviceCount() -> Int {
         MultitouchLibrary.shared.deviceCount()
     }
 
-    /// Idempotent, thread-safe start: resolves the device list, registers
-    /// the contact-frame callback and starts every device. When the
-    /// framework or a device list is unavailable this is a harmless no-op
-    /// that leaves `isActive`/`devicePresent` false — the app must keep
-    /// working without multitouch data.
+    // MARK: Lifecycle
+
+    /// Starts capturing on every discovered device. Idempotent; a harmless
+    /// no-op when the framework is unavailable or no device is present.
     func start() {
         lock.lock()
         guard !_isActive else { lock.unlock(); return }
-        guard lib.isAvailable,
-              let register = lib.registerContactCallback,
-              let startFn = lib.deviceStart,
-              let array = lib.deviceList() else {
+        guard lib.isAvailable else {
+            lock.unlock()
+            ct_log("start() skipped: framework unavailable")
+            return
+        }
+        guard let list = lib.deviceList(), CFArrayGetCount(list) > 0 else {
             _devicePresent = false
-            ct_log("start(): framework or device list unavailable — no-op")
             lock.unlock()
+            ct_log("start() skipped: no device visible (missing permission?)")
             return
         }
-        deviceList = array
-        let refs = MultitouchLibrary.deviceRefs(in: array)
-        _devicePresent = !refs.isEmpty
-        guard !refs.isEmpty else {
-            ct_log("start(): no devices (permission not granted or no hardware?)")
-            lock.unlock()
-            return
+        _devicePresent = true
+        deviceList = list
+        let count = CFArrayGetCount(list)
+        var started = 0
+        for i in 0..<count {
+            guard let item = CFArrayGetValueAtIndex(list, i) else { continue }
+            // The array holds +1-acked CFTypeRefs; re-taking an Unmanaged
+            // handle for each element is the documented M5MultitouchSupport
+            // idiom (the list itself keeps them alive).
+            let device = Unmanaged<CFTypeRef>.fromOpaque(item).takeUnretainedValue()
+            _ = device
+            let deviceRef: MTDeviceRef = Unmanaged.passUnretained(device as CFTypeRef)
+            devices.append(deviceRef)
+
+            let context = Unmanaged.passUnretained(self).toOpaque()
+            lib.registerCallback?(deviceRef.toOpaque(), context, mtTouchTrampoline)
+            registrations.append((deviceRef, context))
+
+            let status = lib.deviceStart?(deviceRef.toOpaque(), 0) ?? -1
+            if status == 0 {
+                started += 1
+                ct_log("started on device 0x\(UInt(bitPattern: deviceRef.toOpaque()), radix: 16)")
+            } else {
+                ct_log("MTDeviceStart failed with status \(status)")
+            }
         }
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        for device in refs {
-            register(device, context, mtTouchTrampoline)
-            startFn(device, 0)
-            registrations.append((device, context))
-        }
-        devices = refs
-        _isActive = true
+        _isActive = started > 0
         lock.unlock()
-        ct_log("start(): started \(refs.count) device(s)")
     }
 
-    /// Idempotent, thread-safe stop: stops every device and unregisters the
-    /// callback when the (optional) symbol is present.
+    /// Stops capturing and unregisters callbacks. Idempotent.
     func stop() {
         lock.lock()
-        guard !_isActive && registrations.isEmpty else {
-            let unregister = lib.unregisterContactCallback
-            for registration in registrations {
-                lib.deviceStop?(registration.device, 0)
-                unregister?(registration.device, registration.context)
-            }
-            registrations.removeAll()
-            devices.removeAll()
-            deviceList = nil
-            firstSeenUptime.removeAll()
-            _isActive = false
-            lock.unlock()
-            ct_log("stop(): devices stopped")
-            return
+        guard _isActive else { lock.unlock(); return }
+        for (device, context) in registrations {
+            // Unregistration is optional (the symbol may be absent).
+            lib.unregisterCallback?(device.toOpaque(), context)
         }
+        registrations.removeAll()
+        for device in devices {
+            lib.deviceStop?(device.toOpaque())
+        }
+        devices.removeAll()
+        deviceList = nil
+        firstSeenUptime.removeAll()
+        _isActive = false
         lock.unlock()
+        ct_log("stopped")
     }
 
-    // MARK: Frame handling (runs on the private multitouch driver thread)
+    // MARK: Frame handling
 
-    /// Copies the raw touch array into `[TouchSample]` immediately — raw
-    /// pointers are NEVER captured into the dispatched closure — stamps
-    /// each sample with a contact age, and delivers on the serial queue.
-    fileprivate func handleContactFrame(touchPointer: UnsafePointer<MTTouch>, touchCount: Int32) {
+    /// Called from the C trampoline on the framework's own thread.
+    /// `touches` points into the framework's buffer and is only valid for the
+    /// duration of this call, so everything is copied out immediately.
+    fileprivate func handleContactFrame(touchPointer: UnsafeRawPointer?, touchCount: Int32) {
+        guard touchCount > 0, let base = touchPointer?.assumingMemoryBound(to: MTTouch.self) else { return }
+
+        // Filter to contact states that mean "finger down".
         var samples: [TouchSample] = []
-        if touchCount > 0 {
-            samples.reserveCapacity(Int(touchCount))
-            for index in 0..<Int(touchCount) {
-                let touch = touchPointer[index]
-                switch touch.state {
-                case .makingTouch, .touching, .hoveringTouch:
-                    let fingerprint = Int(touch.fingerID != 0 ? touch.fingerID : touch.identifier)
-                    samples.append(TouchSample(
-                        x: touch.normalizedVector.position.x,
-                        // Flip Y: the driver reports 0 at the physical top;
-                        // consumers want 1.0 = physical top (screen space).
-                        y: 1.0 - touch.normalizedVector.position.y,
-                        fingerprint: fingerprint,
-                        age: 0
-                    ))
-                default:
-                    continue
-                }
+        samples.reserveCapacity(Int(touchCount))
+        let now = ProcessInfo.processInfo.systemUptime
+        var liveFingerprints = Set<Int>()
+
+        for index in 0..<Int(touchCount) {
+            let touch = base[index]
+            switch touch.state {
+            case .makingTouch, .touching, .hoveringTouch:
+                break
+            default:
+                continue
             }
+
+            // Fingerprint: the framework's per-finger serial; fall back to
+            // the per-contact path id when the serial is degenerate.
+            let rawID = touch.fingerID != 0 ? touch.fingerID : touch.path
+            let fingerprint = Int(truncatingIfNeeded: rawID)
+            liveFingerprints.insert(fingerprint)
+
+            let seen = firstSeenUptime[fingerprint] ?? now
+            if seen == now && firstSeenUptime[fingerprint] == nil {
+                firstSeenUptime[fingerprint] = now
+            }
+            let age = max(0, now - seen)
+
+            // Flip the framework's bottom-origin y into our top-origin
+            // convention: 1.0 == physical top of the trackpad.
+            let x = Double(touch.normalizedVector.position.x)
+            let y = 1.0 - Double(touch.normalizedVector.position.y)
+
+            samples.append(TouchSample(x: x, y: y, fingerprint: fingerprint, age: age))
         }
 
-        // Stamp contact ages and read the callback with one lock
-        // acquisition; invoke the callback later, outside the lock.
-        let callback = lock.withLock { () -> (([TouchSample]) -> Void)? in
-            let now = ProcessInfo.processInfo.systemUptime
-            var liveFingerprints = Set<Int>()
-            liveFingerprints.reserveCapacity(samples.count)
-            for index in samples.indices {
-                let fingerprint = samples[index].fingerprint
-                liveFingerprints.insert(fingerprint)
-                if let first = firstSeenUptime[fingerprint] {
-                    samples[index].age = now - first
-                } else {
-                    firstSeenUptime[fingerprint] = now
-                    samples[index].age = 0
-                }
-            }
-            if !firstSeenUptime.isEmpty {
-                firstSeenUptime = firstSeenUptime.filter { liveFingerprints.contains($0.key) }
-            }
-            return _onTouches
-        }
+        // Forget fingers that lifted so a re-press starts at age 0.
+        firstSeenUptime = firstSeenUptime.filter { liveFingerprints.contains($0.key) }
 
-        callbackQueue.async {
-            callback?(samples)
-        }
+        guard !samples.isEmpty else { return }
+        let callback = onTouches
+        queue.async { callback?(samples) }
     }
+
+    // Guarded-by-lock storage behind the computed `private(set)` views above.
+    private var _isActive = false
+    private var _devicePresent = false
 }

@@ -9,10 +9,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "ControlTrackpad",
-            path: "Sources/ControlTrackpad",
-            swiftSettings: [
-                .swiftLanguageMode(.v5)
-            ]
+            path: "Sources/ControlTrackpad"
         )
     ]
 )

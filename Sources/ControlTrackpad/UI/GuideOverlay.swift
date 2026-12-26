@@ -1,490 +1,391 @@
 //
 //  GuideOverlay.swift
 //
-//  Transparent full-screen overlay with two faces:
-//
-//  1. A live gesture indicator: while a control gesture is in flight it
-//     highlights the active zone on a trackpad diagram and shows the current
-//     value (icon + progress bar + slot highlight).
-//  2. A "Show me how" guide: the same diagram with every zone labeled,
-//     toggled from the menu so the user can learn the layout.
-//
-//  The overlay lives in a borderless, non-activating, click-through NSPanel
-//  that covers the whole screen, so it never intercepts input and never
-//  steals focus from the frontmost app.
+//  A transparent, click-through full-screen overlay that teaches the control
+//  zones: while you gesture, a translucent trackpad diagram shows which zone
+//  is active, how far the gesture has progressed, which slot is targeted, and
+//  the stroke trail. When idle, the same window can stay on screen as a
+//  static "map" (open from the menu bar) until dismissed with Escape.
 //
 
 import AppKit
-import SwiftUI
 import Combine
+import SwiftUI
 
-// MARK: - Zones
+// MARK: - Zone mapping
 
-/// The four edge zones of the virtual trackpad the overlay draws.
-/// The gesture engine owns the authoritative hit-testing; this enum only
-/// exists so the overlay can map a `ControlMode` back to the region it
-/// should highlight.
-enum OverlayZone {
-    case left     // brightness
-    case right    // volume
-    case top      // quick-access bar
-    case bottom   // media seek
+/// Visual bands of the trackpad diagram.
+enum OverlayZone: CaseIterable {
+    case left
+    case right
+    case top
+    case bottom
 }
 
 extension ControlMode {
-    /// The zone this mode occupies in the diagram, or nil for modes that
-    /// are not tied to an edge zone.
+    /// The diagram band this mode highlights, if any.
     var overlayZone: OverlayZone? {
         switch self {
-        case .brightnessUp, .brightnessDown: return .left
-        case .volumeUp, .volumeDown:         return .right
-        case .topBar:                        return .top
-        case .seekBackward, .seekForward:    return .bottom
-        case .inactive, .armed, .pointer, .drawing: return nil
+        case .brightnessUp, .brightnessDown:
+            return .left
+        case .volumeUp, .volumeDown:
+            return .right
+        case .topBar:
+            return .top
+        case .seekBackward, .seekForward:
+            return .bottom
+        case .inactive, .armed, .pointer, .drawing:
+            return nil
         }
     }
 
-    /// Short label shown in the live readout (Turkish, matching the menu).
+    /// Short Turkish label for the readout row.
     var overlayLabel: String {
         switch self {
-        case .inactive:            return ""
-        case .armed:               return "Hazır"
-        case .volumeUp:            return "Ses Aç"
-        case .volumeDown:          return "Ses Kıs"
-        case .brightnessUp:        return "Parlaklık Artır"
-        case .brightnessDown:      return "Parlaklık Azalt"
-        case .pointer:             return "İmleç"
-        case .topBar:              return "Hızlı Erişim"
-        case .seekBackward:        return "Geri Sar"
-        case .seekForward:         return "İleri Sar"
-        case .drawing:             return "Hareket Çiz"
+        case .inactive:
+            return ""
+        case .armed:
+            return "Hazır"
+        case .volumeUp:
+            return "Ses Aç"
+        case .volumeDown:
+            return "Ses Kıs"
+        case .brightnessUp:
+            return "Parlaklık Artır"
+        case .brightnessDown:
+            return "Parlaklık Azalt"
+        case .pointer:
+            return "Pointer"
+        case .topBar(let slot):
+            return slot != nil ? "Slot \(slot! + 1)" : "Üst Bar"
+        case .seekBackward:
+            return "Geri Sar"
+        case .seekForward:
+            return "İleri Sar"
+        case .drawing:
+            return "Çizim"
         }
     }
 
-    /// SF Symbol shown in the live readout.
+    /// SF Symbol for the readout row.
     var overlaySymbol: String {
         switch self {
-        case .inactive:            return "circle"
-        case .armed:               return "hand.draw"
-        case .volumeUp:            return "speaker.wave.2"
-        case .volumeDown:          return "speaker.wave.1"
-        case .brightnessUp:        return "sun.max"
-        case .brightnessDown:      return "sun.min"
-        case .pointer:             return "cursorarrow.rays"
-        case .topBar:              return "square.grid.3x3"
-        case .seekBackward:        return "backward.fill"
-        case .seekForward:         return "forward.fill"
-        case .drawing:             return "paintbrush.pointed"
+        case .inactive, .armed:
+            return "hand.draw"
+        case .volumeUp:
+            return "speaker.wave.3"
+        case .volumeDown:
+            return "speaker.wave.1"
+        case .brightnessUp:
+            return "sun.max"
+        case .brightnessDown:
+            return "sun.min"
+        case .pointer:
+            return "cursorarrow.rays"
+        case .topBar:
+            return "menubar.dock.rectangle"
+        case .seekBackward:
+            return "backward.frame"
+        case .seekForward:
+            return "forward.frame"
+        case .drawing:
+            return "scribble"
         }
     }
 }
 
-// MARK: - View model
+// MARK: - Model
 
-/// Observable state driving the overlay view. Mutated only on the main
-/// thread (GuideOverlay hops there for every public call).
+/// Observable state rendered by `OverlayView`; `GuideOverlay` owns it.
 final class OverlayModel: ObservableObject {
-    /// Current gesture mode (drives which zone is highlighted).
     @Published var mode: ControlMode = .inactive
-    /// 0...1 progress of the in-flight gesture.
     @Published var progress: CGFloat = 0
-    /// Index of the highlighted top-bar slot, if any.
     @Published var slot: Int?
-    /// Recent stroke points in normalized trackpad space (y-up).
     @Published var trail: [StrokePoint] = []
-    /// Whether the static "how it works" guide is displayed.
-    @Published var guideVisible: Bool = false
+    @Published var liveVisible = false
+    /// Static "map" face while the user is studying the zones.
+    @Published var guideVisible = false
 
-    /// True when a live gesture deserves a visible overlay.
-    var showsLiveIndicator: Bool {
-        switch mode {
-        case .inactive: return false
-        default:        return true
-        }
-    }
+    var active: Bool { liveVisible || guideVisible }
 }
 
-// MARK: - Zone geometry
+// MARK: - Shared geometry
 
-/// Geometry shared by the overlay drawing and the gesture engine: the
-/// virtual trackpad is the unit square (x: 0...1 left→right,
-/// y: 0...1 bottom→top, same orientation as StrokePoint) mapped into a
-/// rect on screen.
+/// Single source of truth for the pad's on-screen geometry so the overlay,
+/// the pointer mode, and the simulator can all agree. All unit-square math
+/// is y-up (trackpad space); AppKit rects inherit that.
 enum TrackpadGeometry {
-    /// Typical physical trackpad aspect ratio (width / height).
+    /// Width / height of the drawn pad.
     static let aspect: CGFloat = 1.6
 
-    /// Diagram width for a screen of the given width.
+    /// Preferred diagram width for a given screen width.
     static func diagramWidth(forScreenWidth screenWidth: CGFloat) -> CGFloat {
         min(340, screenWidth * 0.32)
     }
 
-    /// The diagram rect for the given screen, in the screen's coordinate
-    /// space (bottom-left origin, AppKit style). Centered horizontally;
-    /// when `guide` is true it sits at the screen center, otherwise low on
-    /// screen above the Dock.
-    static func padRect(on screen: NSScreen, guide: Bool) -> NSRect {
-        let frame = screen.frame
-        let width = diagramWidth(forScreenWidth: frame.width)
-        let height = width / aspect
-        let x = frame.midX - width / 2
-        // The live indicator floats just above the Dock (~18% of height);
-        // the guide sits dead center so captions have room.
-        let y = guide ? frame.midY - height / 2
-                      : frame.minY + frame.height * 0.18
-        return NSRect(x: x, y: y, width: width, height: height)
+    /// AppKit rect (y-up) of the pad on `screen`, in its visible frame.
+    static func padRect(on screen: NSScreen, guide: Bool = false) -> NSRect {
+        let visible = screen.visibleFrame
+        let width = diagramWidth(forScreenWidth: visible.width)
+        let height = (width / aspect).rounded()
+        let factor: CGFloat = guide ? 0.36 : 0.30
+        return NSRect(
+            x: visible.midX - width / 2,
+            y: visible.minY + visible.height * factor,
+            width: width,
+            height: height
+        )
     }
 
-    /// Maps a normalized point (0...1, y-up) into `rect` (AppKit space).
-    static func point(_ p: StrokePoint, in rect: NSRect) -> NSPoint {
-        NSPoint(x: rect.minX + CGFloat(p.x) * rect.width,
+    /// A unit-square point (y-up, origin bottom-left) in the pad rect's space.
+    static func point(_ p: StrokePoint, in rect: NSRect) -> CGPoint {
+        CGPoint(x: rect.minX + CGFloat(p.x) * rect.width,
                 y: rect.minY + CGFloat(p.y) * rect.height)
     }
 
-    /// Zone rects in the unit square (y-up), from the user's thresholds.
-    static func zoneRects(settings: AppSettings) -> (left: CGRect, right: CGRect, top: CGRect, bottom: CGRect) {
-        let e = CGFloat(settings.edgeThreshold)
-        let bandHeight = 1.0 - CGFloat(settings.topThreshold) // top strip thickness
-        let b = CGFloat(settings.bottomThreshold)
-        return (
-            left:   CGRect(x: 0,     y: 0,                width: e, height: 1),
-            right:  CGRect(x: 1 - e, y: 0,                width: e, height: 1),
-            top:    CGRect(x: 0,     y: 1 - bandHeight,   width: 1, height: bandHeight),
-            bottom: CGRect(x: 0,     y: 0,                width: 1, height: b)
-        )
+    /// Band rectangles for the given thresholds (pad-local, y-up).
+    static func zoneRects(settings: AppSettings) -> [OverlayZone: NSRect] {
+        let l = settings.edgeThreshold
+        let t = settings.topThreshold
+        let b = settings.bottomThreshold
+        return [
+            .left: NSRect(x: 0, y: 0, width: l, height: 1),
+            .right: NSRect(x: 1 - l, y: 0, width: l, height: 1),
+            .top: NSRect(x: 0, y: 1 - t, width: 1, height: t),
+            .bottom: NSRect(x: 0, y: 0, width: 1, height: b),
+        ]
     }
 }
 
-// MARK: - SwiftUI content
+// MARK: - View
 
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
-    @ObservedObject var settings = AppSettings.shared
-
-    /// Which zone the current mode occupies in the diagram, or nil.
-    private var highlight: OverlayZone? { model.mode.overlayZone }
+    let settings: AppSettings
 
     var body: some View {
-        GeometryReader { geo in
-            let width = TrackpadGeometry.diagramWidth(forScreenWidth: geo.size.width)
-            let height = width / TrackpadGeometry.aspect
-            let guide = model.guideVisible
-            // TrackpadGeometry places the diagram using AppKit's bottom-left
-            // origin; GeometryReader space has y growing downward, so flip.
-            let appKitBottomY = guide ? geo.size.height / 2 - height / 2
-                                      : geo.size.height * 0.18
-            let rect = CGRect(
-                x: geo.size.width / 2 - width / 2,
-                y: geo.size.height - appKitBottomY - height,
-                width: width,
-                height: height
-            )
-            ZStack {
-                if guide {
-                    Color.black.opacity(0.35) // dim behind the guide
-                    guideContent(rect: rect)
-                } else if model.showsLiveIndicator {
-                    liveContent(rect: rect)
-                }
+        let size = CGSize(width: max(1, settings.screenWidth),
+                          height: max(1, settings.screenHeight))
+        let pad = padRect(in: size)
+        ZStack(alignment: .topLeading) {
+            if model.guideVisible {
+                guideFace(pad: pad)
+            } else {
+                liveFace(pad: pad)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .ignoresSafeArea()
     }
 
-    // MARK: Live gesture indicator
+    /// The pad rect in this SwiftUI space (y-down), matching exactly what
+    /// `GuideOverlay.padRectOnScreen()` reports in screen coordinates.
+    private func padRect(in size: CGSize) -> CGRect {
+        let source = NSScreen.screens.first(where: {
+            abs($0.frame.width - size.width) < 1 && abs($0.frame.height - size.height) < 1
+        }) ?? NSScreen.main ?? NSScreen()
+        let appKit = TrackpadGeometry.padRect(on: source, guide: model.guideVisible)
+        // Panel content spans screen.frame, so drop the origin, then flip.
+        return appKit.offsetBy(dx: -source.frame.minX, dy: -source.frame.minY)
+            .swiftUI(in: size)
+    }
 
-    @ViewBuilder
-    private func liveContent(rect: CGRect) -> some View {
-        let zones = TrackpadGeometry.zoneRects(settings: settings)
-        ZStack {
-            padOutline(rect: rect)
-            // Highlight the active zone.
-            if let h = highlight {
-                zoneShape(h, in: rect, zones: zones)
-                    .fill(Color.white.opacity(0.22))
+    // MARK: Faces
+
+    private func liveFace(pad: CGRect) -> some View {
+        let zone = model.mode.overlayZone
+        return ZStack(alignment: .topLeading) {
+            padShell(pad: pad, dim: true)
+            if let zone {
+                highlight(zone: zone, pad: pad)
             }
-            // Finger trail.
-            if model.trail.count > 1 {
-                trailPath(in: rect)
+            trailPath(pad: pad)
+            if case .topBar = model.mode {
+                slotChips(pad: pad, highlight: model.slot)
             }
-            // Slot chips along the top band.
-            if highlight == .top {
-                slotChips(in: rect)
+            if model.mode != .inactive {
+                readout(pad: pad)
             }
-            // Value readout under the diagram.
-            readout
-                .position(x: rect.midX, y: rect.maxY + 34)
+        }
+        .opacity(model.liveVisible ? 1 : 0)
+    }
+
+    private func guideFace(pad: CGRect) -> some View {
+        ZStack(alignment: .topLeading) {
+            padShell(pad: pad, dim: false)
+            ForEach(OverlayZone.allCases, id: \.self) { zone in
+                guideZoneBadge(zone: zone, pad: pad)
+            }
+            slotChips(pad: pad, highlight: nil)
+            VStack(spacing: 4) {
+                Text("Trackpad Kontrol Rehberi")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Kenarlardan sürükleyin · Escape ile kapatın")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Capsule().fill(Color.black.opacity(0.55)))
+            .position(x: pad.midX, y: pad.minY - 44)
         }
     }
 
-    private var readout: some View {
-        let showValue = model.progress > 0
-        return HStack(spacing: 8) {
-            Image(systemName: model.mode.overlaySymbol)
-                .font(.system(size: 14, weight: .medium))
-            Text(model.mode.overlayLabel)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-            if showValue {
-                HUDMeter(fraction: model.progress)
-                    .frame(width: 72, height: 5)
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color(white: 0.08).opacity(0.86))
+    // MARK: Pad building blocks
+
+    private func padShell(pad: CGRect, dim: Bool) -> some View {
+        RoundedRectangle(cornerRadius: pad.width * 0.08, style: .continuous)
+            .fill(Color.black.opacity(dim ? 0.35 : 0.45))
+            .overlay(
+                RoundedRectangle(cornerRadius: pad.width * 0.08, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5)
+            )
+            .overlay(
+                // Faint crosshair through the pad centre for orientation.
+                Path { p in
+                    p.move(to: CGPoint(x: pad.midX, y: pad.minY + 10))
+                    p.addLine(to: CGPoint(x: pad.midX, y: pad.maxY - 10))
+                }
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+            )
+            .frame(width: pad.width, height: pad.height)
+            .position(x: pad.midX, y: pad.midY)
+    }
+
+    private func highlight(zone: OverlayZone, pad: CGRect) -> some View {
+        let local = TrackpadGeometry.zoneRects(settings: settings)[zone] ?? .zero
+        return RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(Color.white.opacity(0.18))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.5), lineWidth: 1)
+            )
+            .frame(width: local.width * pad.width, height: local.height * pad.height)
+            .position(x: pad.minX + (local.minX + local.width / 2) * pad.width,
+                      y: pad.minY + (1 - local.maxY + local.height / 2) * pad.height)
+    }
+
+    private func guideZoneBadge(zone: OverlayZone, pad: CGRect) -> some View {
+        let local = TrackpadGeometry.zoneRects(settings: settings)[zone] ?? .zero
+        let rect = CGRect(
+            x: pad.minX + local.minX * pad.width,
+            y: pad.minY + (1 - local.maxY) * pad.height,
+            width: local.width * pad.width,
+            height: local.height * pad.height
         )
-        .fixedSize()
+        let (symbol, label): (String, String)
+        switch zone {
+        case .left: (symbol, label) = ("sun.max", "Parlaklık")
+        case .right: (symbol, label) = ("speaker.wave.2", "Ses")
+        case .top: (symbol, label) = ("square.grid.2x2", "Slotlar")
+        case .bottom: (symbol, label) = ("forward.frame", "Media")
+        }
+        return HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+            Text(label).font(.system(size: 12, weight: .medium))
+        }
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color.white.opacity(0.10)))
+        .position(x: rect.midX, y: rect.midY)
     }
-
-    // MARK: Guide ("show me how")
 
     @ViewBuilder
-    private func guideContent(rect: CGRect) -> some View {
-        let zones = TrackpadGeometry.zoneRects(settings: settings)
-        let edge = CGFloat(settings.edgeThreshold)
-        ZStack {
-            padOutline(rect: rect)
-            zoneShape(.left, in: rect, zones: zones)
-                .fill(Color.orange.opacity(0.25))
-            zoneShape(.right, in: rect, zones: zones)
-                .fill(Color.blue.opacity(0.25))
-            zoneShape(.top, in: rect, zones: zones)
-                .fill(Color.green.opacity(0.25))
-            zoneShape(.bottom, in: rect, zones: zones)
-                .fill(Color.purple.opacity(0.25))
-
-            // Zone captions.
-            Image(systemName: "sun.max")
-                .position(x: rect.minX + rect.width * edge / 2, y: rect.midY)
-            Image(systemName: "speaker.wave.2")
-                .position(x: rect.maxX - rect.width * edge / 2, y: rect.midY)
-            Image(systemName: "cursorarrow.rays")
-                .font(.system(size: 22))
-                .position(x: rect.midX, y: rect.midY)
-                .opacity(0.6)
-            slotChips(in: rect)
-            Image(systemName: "backward.fill")
-                .font(.system(size: 12))
-                .position(x: rect.minX + 24, y: rect.maxY - rect.height * CGFloat(settings.bottomThreshold) / 2)
-            Image(systemName: "forward.fill")
-                .font(.system(size: 12))
-                .position(x: rect.maxX - 24, y: rect.maxY - rect.height * CGFloat(settings.bottomThreshold) / 2)
-
-            VStack(spacing: 14) {
-                Text("ControlTrackpad")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-                Text(guideLegend)
-                    .font(.system(size: 13, weight: .medium))
-                    .multilineTextAlignment(.center)
-                Text("İki parmağını trackpad'e koyup Control'e basılı tut.\nSol kenar: parlaklık, sağ kenar: ses. Bırakınca biter.")
-                    .font(.system(size: 11))
-                    .opacity(0.75)
-            }
-            .position(x: rect.midX, y: max(70, rect.minY - 110))
-
-            Text("Kapatmak için Escape'e bas veya menüden \"Rehberi Göster\"i seç.")
-                .font(.system(size: 11))
-                .opacity(0.7)
-                .position(x: rect.midX, y: rect.maxY + 60)
-        }
-        .foregroundStyle(.white)
-    }
-
-    private var guideLegend: String {
-        """
-        Sol kenar: Parlaklık  •  Sağ kenar: Ses
-        Üst şerit: Hızlı erişim  •  Alt şerit: İleri/Geri sar
-        """
-    }
-
-    // MARK: Shared drawing pieces
-
-    private func padOutline(rect: CGRect) -> some View {
-        RoundedRectangle(cornerRadius: rect.width * 0.08, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.5), lineWidth: 1.5)
-            .background(
-                RoundedRectangle(cornerRadius: rect.width * 0.08, style: .continuous)
-                    .fill(Color.black.opacity(0.35))
-            )
-            .frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
-    }
-
-    /// The highlight shape for a zone, in panel coordinates. Unit-square
-    /// zone rects are y-up (trackpad space) while GeometryReader space is
-    /// y-down, so the unit rect is flipped before being mapped into `rect`.
-    private func zoneShape(_ zone: OverlayZone, in rect: CGRect,
-                           zones: (left: CGRect, right: CGRect, top: CGRect, bottom: CGRect)) -> some View {
-        let unit: CGRect
-        switch zone {
-        case .left:   unit = zones.left
-        case .right:  unit = zones.right
-        case .top:    unit = zones.top
-        case .bottom: unit = zones.bottom
-        }
-        let flipped = CGRect(x: unit.minX, y: 1 - unit.maxY, width: unit.width, height: unit.height)
-        return Rectangle()
-            .frame(width: flipped.width * rect.width, height: flipped.height * rect.height)
-            .position(
-                x: rect.minX + flipped.midX * rect.width,
-                y: rect.minY + flipped.midY * rect.height
-            )
-    }
-
-    private func trailPath(in rect: CGRect) -> some View {
-        Path { path in
-            // SwiftUI GeometryReader space is y-down; StrokePoint is y-up,
-            // so flip y when mapping into the rect.
-            for (index, p) in model.trail.enumerated() {
-                let pt = CGPoint(
-                    x: rect.minX + CGFloat(p.x) * rect.width,
-                    y: rect.maxY - CGFloat(p.y) * rect.height
-                )
-                if index == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-            }
-        }
-        .stroke(Color.white.opacity(0.85),
-                style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-    }
-
-    private func slotChips(in rect: CGRect) -> some View {
-        let slots = settings.topSlots
-        let bandHeight = 1.0 - CGFloat(settings.topThreshold)
-        return HStack(spacing: 10) {
-            ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
-                Image(systemName: slot.symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 34, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(model.slot == index
-                                  ? Color.white.opacity(0.9)
-                                  : Color.white.opacity(0.18))
+    private func trailPath(pad: CGRect) -> some View {
+        if model.trail.count > 1 {
+            Path { path in
+                for (index, point) in model.trail.enumerated() {
+                    // Unit square is y-up; SwiftUI is y-down.
+                    let p = CGPoint(
+                        x: pad.minX + CGFloat(point.x) * pad.width,
+                        y: pad.minY + (1 - CGFloat(point.y)) * pad.height
                     )
-                    .foregroundStyle(model.slot == index ? Color.black : Color.white)
+                    if index == 0 {
+                        path.move(to: p)
+                    } else {
+                        path.addLine(to: p)
+                    }
+                }
             }
+            .stroke(Color.white.opacity(0.85),
+                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
         }
-        // Center of the top strip in y-down panel coordinates.
-        .position(x: rect.midX, y: rect.minY + rect.height * bandHeight / 2)
+    }
+
+    private func slotChips(pad: CGRect, highlight: Int?) -> some View {
+        let slots = Array(settings.topSlots.prefix(5))
+        let chip: CGFloat = min(44, (pad.width - 40) / CGFloat(max(slots.count, 1)) - 10)
+        return ForEach(Array(slots.enumerated()), id: \.element.id) { index, config in
+            let center = pad.minX + (CGFloat(index) + 1) / CGFloat(slots.count + 1) * pad.width
+            VStack(spacing: 4) {
+                Image(systemName: config.symbol)
+                    .font(.system(size: chip * 0.4, weight: .medium))
+                Text(TopSlot.shortLabel(for: config))
+                    .font(.system(size: 9, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(.white.opacity(highlight == index ? 1 : 0.65))
+            .frame(width: chip, height: chip)
+            .background(
+                RoundedRectangle(cornerRadius: chip * 0.28, style: .continuous)
+                    .fill(highlight == index
+                          ? Color.white.opacity(0.30)
+                          : Color.white.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: chip * 0.28, style: .continuous)
+                    .strokeBorder(Color.white.opacity(highlight == index ? 0.7 : 0.15),
+                                  lineWidth: 1)
+            )
+            .position(x: center, y: pad.minY + chip / 2 + 8)
+        }
+    }
+
+    private func readout(pad: CGRect) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: model.mode.overlaySymbol)
+                Text(model.mode.overlayLabel)
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            HUDMeter(value: model.progress)
+                .frame(width: 120)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.black.opacity(0.6)))
+        .position(x: pad.midX, y: pad.maxY + 40)
     }
 }
 
-// MARK: - Controller
+private extension NSRect {
+    /// Flips into a SwiftUI coordinate space of the given canvas size (y-down).
+    func swiftUI(in size: CGSize) -> CGRect {
+        CGRect(x: minX, y: size.height - maxY, width: width, height: height)
+    }
+}
 
-/// Owns the overlay panel. All public methods are thread-safe: they hop to
-/// the main queue internally.
+// MARK: - Window
+
+/// Manages the overlay panel. Only visible while a control gesture runs, or
+/// while the static guide is open from the menu.
 final class GuideOverlay {
-
     static let shared = GuideOverlay()
 
     let model = OverlayModel()
 
-    private var panel: NSPanel?
+    private let panel: NSPanel
+    private let settings = AppSettings.shared
     private var cancellables: Set<AnyCancellable> = []
 
-    // The panel and its model are only ever touched from the main queue;
-    // every entry point below dispatches there first.
     private init() {
-        // Mirror settings changes (thresholds, slot config, the overlay
-        // enable switch) into the live view.
-        AppSettings.shared.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
-                self?.model.objectWillChange.send()
-            }
-            .store(in: &cancellables)
-    }
-
-    // MARK: Public API (any thread)
-
-    /// Shows the overlay. Only takes effect while the "guide overlay"
-    /// setting is enabled.
-    func show() {
-        dispatchMain { [weak self] in
-            guard let self, AppSettings.shared.showGuideOverlay else { return }
-            self.ensurePanel()?.orderFrontRegardless()
-        }
-    }
-
-    func hide() {
-        dispatchMain { [weak self] in
-            guard let self else { return }
-            self.model.guideVisible = false
-            self.panel?.orderOut(nil)
-        }
-    }
-
-    /// Toggles the static "Show me how" guide.
-    func toggleGuide() {
-        dispatchMain { [weak self] in
-            guard let self else { return }
-            self.model.guideVisible.toggle()
-            if self.model.guideVisible {
-                guard AppSettings.shared.showGuideOverlay else {
-                    self.model.guideVisible = false
-                    return
-                }
-                self.ensurePanel()?.orderFrontRegardless()
-            } else if !self.model.showsLiveIndicator {
-                self.panel?.orderOut(nil)
-            }
-        }
-    }
-
-    /// Live gesture feedback from the bridge. Cheap enough to call on every
-    /// motion event; the SwiftUI view only redraws when values change.
-    ///
-    /// - Parameters:
-    ///   - mode: current gesture mode.
-    ///   - progress: 0...1 for sliders (volume/brightness).
-    ///   - slot: highlighted top-bar slot index, if any.
-    ///   - trail: recent stroke points in normalized trackpad space.
-    func update(mode: ControlMode, progress: CGFloat, slot: Int?, trail: [StrokePoint]) {
-        dispatchMain { [weak self] in
-            guard let self else { return }
-            self.model.mode = mode
-            self.model.progress = progress
-            self.model.slot = slot
-            self.model.trail = Array(trail.suffix(40))
-
-            let wantVisible = AppSettings.shared.showGuideOverlay
-                && (self.model.showsLiveIndicator || self.model.guideVisible)
-            if wantVisible {
-                self.ensurePanel()?.orderFrontRegardless()
-            } else {
-                self.panel?.orderOut(nil)
-            }
-        }
-    }
-
-    /// Maps the current screen to the virtual trackpad rect, in screen
-    /// coordinates with the same orientation as StrokePoint (bottom-left
-    /// origin, y-up). Gesture code can use this to render trails or compute
-    /// thresholds against real pixels.
-    ///
-    /// - Returns: nil when no screen is available.
-    static func padRectOnScreen() -> NSRect? {
-        guard let screen = NSScreen.main else { return nil }
-        return TrackpadGeometry.padRect(on: screen, guide: false)
-    }
-
-    // MARK: Panel (main queue only)
-
-    private func ensurePanel() -> NSPanel? {
-        if let panel {
-            fitToScreen(panel)
-            return panel
-        }
-        guard let screen = NSScreen.main else { return nil }
-
-        // Borderless + non-activating: showing the overlay never changes the
-        // key window, so the user keeps typing in their app.
-        let panel = NSPanel(
-            contentRect: screen.frame,
+        panel = NSPanel(
+            contentRect: NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -492,35 +393,115 @@ final class GuideOverlay {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
-        panel.ignoresMouseEvents = true // fully click-through
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        // Just under the menu bar, above normal windows.
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusBarWindow)) - 1)
-        panel.isMovable = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.isReleasedWhenClosed = false
 
-        let host = NSHostingView(rootView: OverlayView(model: model))
-        host.frame = NSRect(origin: .zero, size: screen.frame.size)
-        host.autoresizingMask = [.width, .height]
-        panel.contentView = host
+        model.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in
+                self?.scheduleLayout()
+            }
+            .store(in: &cancellables)
 
-        self.panel = panel
-        return panel
+        // Keep slot/threshold edits live in the diagram.
+        settings.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in
+                guard let self, self.model.active else { return }
+                DispatchQueue.main.async { self.reloadContent() }
+            }
+            .store(in: &cancellables)
+
+        reloadContent()
     }
 
-    /// Keeps the panel aligned when displays change or the resolution moves.
-    private func fitToScreen(_ panel: NSPanel) {
-        guard let screen = NSScreen.main else { return }
-        if panel.frame != screen.frame {
-            panel.setFrame(screen.frame, display: true)
+    /// Shows the live gesture indicator (no-op when the user disabled it).
+    func update(mode: ControlMode, progress: CGFloat, slot: Int?, trail: [StrokePoint]) {
+        let onMain = {
+            self.model.mode = mode
+            self.model.progress = min(max(progress, 0), 1)
+            self.model.slot = slot
+            self.model.trail = trail
+            let wantLive = mode.overlayZone != nil
+                || mode == .armed
+                || mode == .topBar
+                || mode == .pointer
+                || mode == .drawing
+            if wantLive && !self.model.liveVisible {
+                self.model.liveVisible = true
+                if !self.model.guideVisible { self.present() }
+            } else if !wantLive && self.model.liveVisible && !self.model.guideVisible {
+                self.model.liveVisible = false
+                self.panel.orderOut(nil)
+            }
+        }
+        if Thread.isMainThread { onMain() } else { DispatchQueue.main.sync(execute: onMain) }
+    }
+
+    /// Opens the static "map" until `hide()` (bound to Escape and the menu).
+    func show() {
+        let onMain = {
+            self.model.guideVisible = true
+            self.present()
+        }
+        if Thread.isMainThread { onMain() } else { DispatchQueue.main.async(execute: onMain) }
+    }
+
+    func hide() {
+        let onMain = {
+            self.model.guideVisible = false
+            if !self.model.liveVisible { self.panel.orderOut(nil) }
+        }
+        if Thread.isMainThread { onMain() } else { DispatchQueue.main.async(execute: onMain) }
+    }
+
+    func toggleGuide() {
+        if model.guideVisible { hide() } else { show() }
+    }
+
+    /// Current pad rect in screen coordinates (for the pointer mode, etc.).
+    static func padRectOnScreen() -> NSRect {
+        let screen = NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+        return TrackpadGeometry.padRect(on: screen)
+    }
+
+    // MARK: Private
+
+    private var pendingLayout = false
+
+    private func scheduleLayout() {
+        guard !pendingLayout else { return }
+        pendingLayout = true
+        DispatchQueue.main.async {
+            self.pendingLayout = false
+            self.layoutPanel()
         }
     }
 
-    private func dispatchMain(_ block: @escaping () -> Void) {
-        if Thread.isMainThread {
-            block()
-        } else {
-            DispatchQueue.main.async(execute: block)
-        }
+    private func present() {
+        guard settings.showGuideOverlay else { return }
+        layoutPanel()
+        panel.orderFrontRegardless()
+    }
+
+    private func layoutPanel() {
+        let screen = settings.screenWidth > 1
+            ? NSScreen.screens.first(where: {
+                abs($0.frame.width - settings.screenWidth) < 1
+                    && abs($0.frame.height - settings.screenHeight) < 1
+            }) ?? NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+            : NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+        panel.setFrame(screen.frame, display: true)
+        reloadContent()
+    }
+
+    private func reloadContent() {
+        let frame = panel.frame
+        let view = OverlayView(model: model, settings: AppSettings.shared)
+            .frame(width: frame.width, height: frame.height)
+        panel.contentView = NSHostingView(rootView: view)
     }
 }

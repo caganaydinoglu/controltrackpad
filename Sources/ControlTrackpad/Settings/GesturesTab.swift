@@ -51,7 +51,7 @@ struct GesturesTab: View {
 
 private struct PresetGestureRow: View {
     @EnvironmentObject private var settings: AppSettings
-    let shape: GestureClassifier.PresetShape
+    let shape: PresetShape
 
     /// Absent entry = enabled with the default action; `.none` = disabled.
     private var overrideBinding: Binding<ActionConfig> {
@@ -77,7 +77,7 @@ private struct PresetGestureRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Toggle(isOn: enabledBinding) {
-                Label(shape.displayName, systemImage: shape.symbol)
+                Label(shape.displayName, systemImage: shape.symbolName)
                     .labelStyle(.titleAndIcon)
             }
             .toggleStyle(.switch)

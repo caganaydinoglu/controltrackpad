@@ -75,7 +75,9 @@ Sources/ControlTrackpad/
   UI/                        HUD (NSPanel) and GuideOverlay (full-screen overlay)
   Permissions/               PermissionManager
 Resources/Info.plist         LSUIElement bundle metadata
+Resources/AppIcon.icns       app icon (generated from Resources/ControlTrackpadLogo.jpeg)
 Scripts/build-app.sh         build + .app assembly + ad-hoc signing
+Scripts/make-icon.sh         regenerates AppIcon.icns from the logo with a rounded mask
 ```
 
 - Coordinates are normalized `0...1` with **y pointing up** everywhere (touch samples, zones, overlay, recorder).

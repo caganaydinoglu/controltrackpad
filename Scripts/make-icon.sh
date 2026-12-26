@@ -1,46 +1,83 @@
 #!/usr/bin/env bash
-# Converts a 1024x1024 square image into a macOS Resources/AppIcon.icns file
-# with a clean rounded-square (squircle) mask.
-# Usage: Scripts/make-icon.sh path/to/icon.jpg
+# Converts a square source image into Resources/AppIcon.icns using the macOS
+# icon grid (824–860pt content on a 1024 canvas) with a rounded-square mask
+# and transparent corners. Uses AppKit/CoreGraphics via `swift`, so no
+# Python/Pillow install is needed.
+# Usage: Scripts/make-icon.sh [path/to/icon.jpg]   (default: Resources/ControlTrackpadLogo.jpeg)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <source-image>" >&2
+SRC="${1:-Resources/ControlTrackpadLogo.jpeg}"
+if [[ ! -f "${SRC}" ]]; then
+    echo "Source image not found: ${SRC}" >&2
     exit 1
 fi
-
-SRC="$1"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "${TMPDIR}"' EXIT
 ICONSET="${TMPDIR}/AppIcon.iconset"
 BASE_PNG="${TMPDIR}/base_1024.png"
 mkdir -p "${ICONSET}"
 
-# Apply clean macOS rounded-square mask via Python PIL if available, else plain resize.
-python3 - "${SRC}" "${BASE_PNG}" << 'PY' || sips -s format png -z 1024 1024 "${SRC}" --out "${BASE_PNG}" >/dev/null
-import sys
-from PIL import Image, ImageDraw
+swift - "${SRC}" "${BASE_PNG}" << 'SWIFT'
+import AppKit
+import CoreGraphics
 
-src, dst = sys.argv[1], sys.argv[2]
-img = Image.open(src).convert("RGBA").resize((1024, 1024), Image.LANCZOS)
+let args = CommandLine.arguments
+let srcPath = args[1]
+let dstPath = args[2]
 
-size, inner = 1024, 860
-offset = (size - inner) // 2
-radius = int(inner * 0.2237)
+guard let image = NSImage(contentsOfFile: srcPath) else {
+    FileHandle.standardError.write("Cannot load \(srcPath)\n".data(using: .utf8)!)
+    exit(1)
+}
 
-ss = 4
-mask_hi = Image.new("L", (inner * ss, inner * ss), 0)
-ImageDraw.Draw(mask_hi).rounded_rectangle([0, 0, inner * ss - 1, inner * ss - 1], radius=radius * ss, fill=255)
-mask = mask_hi.resize((inner, inner), Image.LANCZOS)
+let canvas: CGFloat = 1024
+let inner: CGFloat = 860
+let offset = (canvas - inner) / 2
+let radius = inner * 0.2237
+let innerRect = NSRect(x: offset, y: offset, width: inner, height: inner)
 
-inner_img = img.resize((inner, inner), Image.LANCZOS)
-inner_img.putalpha(mask)
+guard let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: Int(canvas),
+    pixelsHigh: Int(canvas),
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+), let context = NSGraphicsContext(bitmapImageRep: rep) else {
+    FileHandle.standardError.write("Cannot allocate bitmap context\n".data(using: .utf8)!)
+    exit(1)
+}
 
-canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-canvas.paste(inner_img, (offset, offset), inner_img)
-canvas.save(dst, "PNG")
-PY
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = context
+context.imageInterpolation = .high
+
+// Transparent canvas.
+NSColor.clear.setFill()
+NSRect(x: 0, y: 0, width: canvas, height: canvas).fill(using: .copy)
+
+// Rounded-square clip following the macOS icon silhouette.
+NSBezierPath(roundedRect: innerRect, xRadius: radius, yRadius: radius).addClip()
+image.draw(in: innerRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+
+NSGraphicsContext.restoreGraphicsState()
+
+guard let data = rep.representation(using: .png, properties: [:]) else {
+    FileHandle.standardError.write("Cannot encode PNG\n".data(using: .utf8)!)
+    exit(1)
+}
+do {
+    try data.write(to: URL(fileURLWithPath: dstPath))
+} catch {
+    FileHandle.standardError.write("Cannot write \(dstPath): \(error)\n".data(using: .utf8)!)
+    exit(1)
+}
+SWIFT
 
 for s in 16 32 128 256 512; do
     s2=$((s * 2))

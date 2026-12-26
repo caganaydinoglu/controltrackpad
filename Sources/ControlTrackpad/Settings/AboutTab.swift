@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct AboutTab: View {
@@ -5,12 +6,27 @@ struct AboutTab: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
     }
 
+    /// App icon from the bundle; falls back to an SF Symbol when running
+    /// unbundled (e.g. `swift run`), where no .icns is available.
+    @ViewBuilder
+    private var appIcon: some View {
+        if Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") != nil,
+           let icon = NSApp.applicationIconImage {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 72, height: 72)
+        } else {
+            Image(systemName: "hand.draw")
+                .font(.system(size: 48))
+                .foregroundStyle(.secondary)
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image(systemName: "hand.draw")
-                    .font(.system(size: 48))
-                    .foregroundStyle(.secondary)
+                appIcon
                     .padding(.top, 8)
 
                 VStack(spacing: 4) {
@@ -34,8 +50,8 @@ struct AboutTab: View {
                         GridRow {
                             Text("Source")
                                 .foregroundStyle(.secondary)
-                            Link(destination: URL(string: "https://github.com/controltrackpad/controltrackpad")!) {
-                                Text("github.com/controltrackpad/controltrackpad")
+                            Link(destination: URL(string: "https://github.com/caganaydinoglu/controltrackpad")!) {
+                                Text("github.com/caganaydinoglu/controltrackpad")
                             }
                         }
                         GridRow {

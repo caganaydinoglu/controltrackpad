@@ -30,7 +30,7 @@ struct GesturesTab: View {
                                 .foregroundStyle(.secondary)
                         }
                         ForEach($settings.customShapes) { $shape in
-                            CustomGestureRow(shape: shape)
+                            CustomGestureRow(shape: $shape)
                         }
                         Button {
                             showRecorder = true
@@ -68,7 +68,7 @@ private struct PresetGestureRow: View {
                 if enabled {
                     settings.presetShapeOverrides[shape.name] = shape.defaultAction
                 } else {
-                    settings.presetShapeOverrides[shape.name] = ActionConfig(kind: .none)
+                    settings.presetShapeOverrides[shape.name] = .none
                 }
             }
         )
@@ -160,6 +160,7 @@ struct ShapeRecorderView: View {
     @State private var points: [StrokePoint] = []
     @State private var name = ""
     @State private var dragging = false
+    @State private var action = ActionConfig(kind: .preset, value: PresetAction.playPause.rawValue)
 
     private let canvasSize = CGSize(width: 240, height: 160)
 
@@ -216,6 +217,8 @@ struct ShapeRecorderView: View {
             TextField("Gesture name", text: $name)
                 .textFieldStyle(.roundedBorder)
 
+            ActionEditor(action: $action)
+
             HStack {
                 Button("Clear") { points = [] }
                     .disabled(points.isEmpty)
@@ -238,7 +241,7 @@ struct ShapeRecorderView: View {
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        settings.customShapes.append(CustomShape(name: trimmed, points: points))
+        settings.customShapes.append(CustomShape(name: trimmed, points: points, action: action))
         dismiss()
     }
 }

@@ -322,7 +322,7 @@ struct OverlayView: View {
             VStack(spacing: 4) {
                 Image(systemName: config.symbol)
                     .font(.system(size: chip * 0.4, weight: .medium))
-                Text(TopSlot.shortLabel(for: config))
+                Text(config.label)
                     .font(.system(size: 9, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()

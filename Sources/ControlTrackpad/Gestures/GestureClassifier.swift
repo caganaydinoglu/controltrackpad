@@ -172,7 +172,7 @@ enum GestureClassifier {
         let custom = settings.customShapes
         if !custom.isEmpty {
             let templates = custom.map {
-                GestureTemplate(name: $0.id.uuidString, points: $0.points)
+                GestureTemplate(name: $0.id, points: $0.points)
             }
             if let match = UnistrokeRecognizer.recognize(
                 points: points,

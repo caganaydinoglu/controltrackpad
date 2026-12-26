@@ -11,7 +11,9 @@
 import Foundation
 
 /// A single 2D sample point of a stroke.
-struct StrokePoint {
+/// `Codable`/`Equatable` so shapes can be persisted and compared in app
+/// settings (see `CustomShape`).
+struct StrokePoint: Codable, Equatable {
     let x: Float
     let y: Float
 }
@@ -232,12 +234,13 @@ enum UnistrokeRecognizer {
         let width = maxX - minX
         let height = maxY - minY
         guard width > 0 || height > 0 else { return points } // fully degenerate stroke
-        // Uniform scale from the larger box dimension. A zero-extent dimension
-        // (perfectly horizontal/vertical line) contributes no ratio at all, so
-        // it must fall back to 0 rather than any finite scale.
-        let sx = width > 0 ? scaleFactor / width : 0
-        let sy = height > 0 ? scaleFactor / height : 0
-        let scale = max(sx, sy)
+        // Scale ratio per $1: the smaller of squareSize/width and squareSize/height,
+        // i.e. the uniform scale that fits the whole bounding box inside the square.
+        // A zero side (perfectly horizontal/vertical line) suggests an infinite
+        // ratio, so min() naturally keeps the finite, sane ratio of the other side.
+        let sx = width > 0 ? scaleFactor / width : .infinity
+        let sy = height > 0 ? scaleFactor / height : .infinity
+        let scale = min(sx, sy)
         return points.map { StrokePoint(x: $0.x * scale, y: $0.y * scale) }
     }
 

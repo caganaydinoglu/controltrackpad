@@ -152,6 +152,7 @@ final class AppSettings: ObservableObject {
             triggerKey: triggerKey,
             edgeThreshold: edgeThreshold,
             topThreshold: topThreshold,
+            topSlots: topSlots,
             bottomThreshold: bottomThreshold,
             volumeEnabled: volumeEnabled,
             brightnessEnabled: brightnessEnabled,
@@ -160,7 +161,6 @@ final class AppSettings: ObservableObject {
             gesturesEnabled: gesturesEnabled,
             showGuideOverlay: showGuideOverlay,
             showHUD: showHUD,
-            topSlots: topSlots,
             customShapes: customShapes,
             presetShapeOverrides: presetShapeOverrides
         )

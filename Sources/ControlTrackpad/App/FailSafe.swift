@@ -7,7 +7,7 @@ import CoreGraphics
 /// exit path must leave the machine in a clean state.
 enum FailSafe {
     private static var didInstall = false
-    private static let signalSources = [SIGINT, SIGTERM, SIGHUP].map { MutableWrappedSignalSource(signal: $0) }
+    private static let signalSources = [SIGINT, SIGTERM, SIGHUP].map { MutableWrappedSignalSource(sig: $0) }
 
     /// Installs exit/terminate observers and signal handlers. Call once on the main thread.
     static func install(onReset: @escaping () -> Void) {
@@ -38,15 +38,15 @@ enum FailSafe {
 /// Wraps a dispatch source that retains its handler until replaced.
 private final class MutableWrappedSignalSource {
     private var source: DispatchSourceSignal?
-    let signal: Int32
+    let sig: Int32
 
-    init(signal: Int32) {
-        self.signal = signal
+    init(sig: Int32) {
+        self.sig = sig
     }
 
     func install(handler: @escaping () -> Void) {
-        signal(signal, SIG_IGN)
-        let source = DispatchSource.makeSignalSource(signal: signal, queue: .main)
+        Darwin.signal(sig, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
         source.setEventHandler(handler: handler)
         source.resume()
         self.source = source

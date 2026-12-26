@@ -42,6 +42,11 @@ struct AboutTab: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
 
+                Link(destination: URL(string: "https://github.com/caganaydinoglu")!) {
+                    Text("Created by Çağan Aydınoğlu")
+                        .font(.callout.weight(.medium))
+                }
+
                 SettingsSection(
                     title: "About",
                     footer: "This app uses Apple's private MultitouchSupport framework to read finger positions. It is not distributed through the Mac App Store and works best on recent macOS versions."
@@ -53,6 +58,11 @@ struct AboutTab: View {
                             Link(destination: URL(string: "https://github.com/caganaydinoglu/controltrackpad")!) {
                                 Text("github.com/caganaydinoglu/controltrackpad")
                             }
+                        }
+                        GridRow {
+                            Text("Author")
+                                .foregroundStyle(.secondary)
+                            Text("Çağan Aydınoğlu")
                         }
                         GridRow {
                             Text("License")

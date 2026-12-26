@@ -86,15 +86,19 @@ final class EventTapController {
         if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
         runLoopSource = nil
         tap = nil
+        let wasDown = controlDown
         controlDown = false
         Self.retained.removeValue(forKey: ObjectIdentifier(self))
+        if wasDown { onTriggerUp?() }
     }
 
     /// Re-point trigger tracking when the user changes the trigger key.
     /// `nil` = any Control key; otherwise only that Control key (left 59 / right 60).
     func setTrigger(keyCode: CGKeyCode?) {
         triggerKeyCode = keyCode
+        let wasDown = controlDown
         controlDown = false
+        if wasDown { onTriggerUp?() }
     }
 
     // MARK: - Tap callback

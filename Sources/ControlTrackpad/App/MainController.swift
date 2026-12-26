@@ -16,8 +16,9 @@ final class MainController: NSObject, NSMenuDelegate {
     private let tap = EventTapController()
     private let reader = MTReader.shared
     private var statusItem: NSStatusItem?
-    private var probeTimer: Timer?
+    private var syncTimer: Timer?
     private var launchTimer: Timer?
+    private var wakeObservers: [NSObjectProtocol] = []
     private var appliedTriggerKey: CGKeyCode?
     private var appliedEnabled = true
 
@@ -34,11 +35,27 @@ final class MainController: NSObject, NSMenuDelegate {
         }
 
         FailSafe.install {
+            // Reset the gesture engine first so tearing down the tap cannot
+            // end a session as a normal Control release and fire an action.
+            ControlPadController.shared.hardReset()
             ControlPadController.trackpadFingerActive = false
             EventTapController.shutdownAll()
         }
         FailSafe.register {
             MTReader.shared.stop()
+        }
+
+        // FailSafe stops the event tap and the trackpad reader when the Mac
+        // goes to sleep. Re-arm both immediately when it wakes up so Control
+        // Mode works again without toggling the feature.
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            let observer = workspaceCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.handleWake()
+            }
+            wakeObservers.append(observer)
         }
 
         installStatusItem()
@@ -51,11 +68,9 @@ final class MainController: NSObject, NSMenuDelegate {
         appliedEnabled = settings.featureEnabled
         applyTriggerKey(settings)
 
-        if appliedEnabled, !tap.start() {
-            pollTapUntilGranted()
-        }
+        if appliedEnabled { _ = tap.start() }
         startReader()
-        startProbeTimer()
+        startSyncTimer()
 
         // Re-apply settings shortly after launch so the 15-minute cached
         // device scan does not permanently hide the trackpad when input
@@ -67,11 +82,14 @@ final class MainController: NSObject, NSMenuDelegate {
     }
 
     func stopAll() {
-        probeTimer?.invalidate()
+        syncTimer?.invalidate()
         launchTimer?.invalidate()
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in wakeObservers { center.removeObserver(observer) }
+        wakeObservers.removeAll()
+        ControlPadController.shared.hardReset()
         tap.stop()
         reader.stop()
-        ControlPadController.shared.controlUp()
         HUD.shared.hide()
     }
 
@@ -100,29 +118,27 @@ final class MainController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Retry tap creation until Accessibility is granted.
-    private func pollTapUntilGranted() {
-        probeTimer?.invalidate()
-        var remaining = 400 // ~20 minutes
-        let timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
-            remaining -= 1
-            if self.tap.start() || remaining <= 0 {
-                timer.invalidate()
-                self.startProbeTimer()
-            }
-        }
-        probeTimer = timer
+    /// Re-arm after a wake from sleep: reset any stale gesture state, then
+    /// recreate the event tap and restart the trackpad reader. The sync timer
+    /// keeps retrying if Accessibility is missing.
+    private func handleWake() {
+        ControlPadController.shared.hardReset()
+        guard appliedEnabled else { return }
+        _ = tap.start()
+        reader.stop()
+        startReader()
     }
 
     /// Low-frequency sync: picks up settings changes made in the window
-    /// (trigger key, master switch) without a change-notification plumbing.
-    private func startProbeTimer() {
-        probeTimer?.invalidate()
+    /// (trigger key, master switch) without change-notification plumbing, and
+    /// re-arms the event tap and reader if they were dropped (sleep, tap
+    /// reset, permission granted after launch).
+    private func startSyncTimer() {
+        syncTimer?.invalidate()
         let timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             self?.syncSettings()
         }
-        probeTimer = timer
+        syncTimer = timer
     }
 
     private func syncSettings() {
@@ -131,12 +147,12 @@ final class MainController: NSObject, NSMenuDelegate {
         if settings.featureEnabled != appliedEnabled {
             appliedEnabled = settings.featureEnabled
             if appliedEnabled {
-                if !tap.start() { pollTapUntilGranted() }
+                _ = tap.start()
                 startReader()
             } else {
+                ControlPadController.shared.hardReset()
                 tap.stop()
                 reader.stop()
-                ControlPadController.shared.controlUp()
                 HUD.shared.hide()
             }
             return
@@ -155,8 +171,10 @@ final class MainController: NSObject, NSMenuDelegate {
             applyTriggerKey(settings)
         }
 
-        // Keep probing the trackpad while permissions are missing.
-        reader.start()
+        // Ensure the tap is alive (no-op when running) and keep probing the
+        // trackpad while permissions are missing.
+        _ = tap.start()
+        startReader()
     }
 
     // MARK: - Status item

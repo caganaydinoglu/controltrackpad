@@ -45,25 +45,27 @@ extension ControlMode {
         case .inactive:
             return ""
         case .armed:
-            return "Hazır"
+            return L10n.t("Ready", "Hazır")
         case .volumeUp:
-            return "Ses Aç"
+            return L10n.t("Volume Up", "Ses Aç")
         case .volumeDown:
-            return "Ses Kıs"
+            return L10n.t("Volume Down", "Ses Kıs")
         case .brightnessUp:
-            return "Parlaklık Artır"
+            return L10n.t("Brightness Up", "Parlaklık Artır")
         case .brightnessDown:
-            return "Parlaklık Azalt"
+            return L10n.t("Brightness Down", "Parlaklık Azalt")
         case .pointer:
-            return "Pointer"
+            return L10n.t("Pointer", "İmleç")
         case .topBar(let slot):
-            return slot != nil ? "Slot \(slot! + 1)" : "Üst Bar"
+            return slot != nil
+                ? L10n.t("Slot \(slot! + 1)", "Yuva \(slot! + 1)")
+                : L10n.t("Top Bar", "Üst Çubuk")
         case .seekBackward:
-            return "Geri Sar"
+            return L10n.t("Seek Backward", "Geri Sar")
         case .seekForward:
-            return "İleri Sar"
+            return L10n.t("Seek Forward", "İleri Sar")
         case .drawing:
-            return "Çizim"
+            return L10n.t("Drawing", "Çizim")
         }
     }
 
@@ -224,10 +226,11 @@ struct OverlayView: View {
             }
             slotChips(pad: pad, highlight: nil)
             VStack(spacing: 4) {
-                Text("Trackpad Kontrol Rehberi")
+                Text(L10n.t("Trackpad Control Guide", "Trackpad Kontrol Rehberi"))
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
-                Text("Kenarlardan sürükleyin · Escape ile kapatın")
+                Text(L10n.t("Drag from the edges · Press Escape to close",
+                            "Kenarlardan sürükleyin · Escape ile kapatın"))
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.6))
             }
@@ -282,12 +285,12 @@ struct OverlayView: View {
         )
         let (symbol, label): (String, String)
         switch zone {
-        case .left: (symbol, label) = ("sun.max", "Parlaklık")
-        case .right: (symbol, label) = ("speaker.wave.2", "Ses")
-        case .top: (symbol, label) = ("square.grid.2x2", "Slotlar")
-        case .bottom: (symbol, label) = ("forward.frame", "Media")
+        case .left: (symbol, label) = ("sun.max", L10n.t("Brightness", "Parlaklık"))
+        case .right: (symbol, label) = ("speaker.wave.2", L10n.t("Volume", "Ses"))
+        case .top: (symbol, label) = ("square.grid.2x2", L10n.t("Slots", "Yuvalar"))
+        case .bottom: (symbol, label) = ("forward.frame", L10n.t("Media", "Medya"))
         }
-        return HStack(spacing: 5) {
+        let badge = HStack(spacing: 5) {
             Image(systemName: symbol).font(.system(size: 13, weight: .medium))
             Text(label).font(.system(size: 12, weight: .medium))
         }
@@ -295,7 +298,26 @@ struct OverlayView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Capsule().fill(Color.white.opacity(0.10)))
-        .position(x: rect.midX, y: rect.midY)
+        .fixedSize()
+
+        // Keep every badge fully inside the pad: side badges sit just inside
+        // the left/right edges, the bottom badge just above the bottom edge.
+        switch zone {
+        case .left:
+            return AnyView(badge.frame(width: pad.width, height: rect.height, alignment: .leading)
+                .padding(.horizontal, 10)
+                .frame(width: pad.width, alignment: .leading)
+                .position(x: pad.midX, y: rect.midY))
+        case .right:
+            return AnyView(badge.frame(width: pad.width, height: rect.height, alignment: .trailing)
+                .padding(.horizontal, 10)
+                .frame(width: pad.width, alignment: .trailing)
+                .position(x: pad.midX, y: rect.midY))
+        case .bottom:
+            return AnyView(badge.position(x: pad.midX, y: pad.maxY - rect.height / 2 - 2))
+        case .top:
+            return AnyView(badge.position(x: pad.midX, y: rect.midY))
+        }
     }
 
     @ViewBuilder
@@ -322,33 +344,43 @@ struct OverlayView: View {
 
     private func slotChips(pad: CGRect, highlight: Int?) -> some View {
         let slots = Array(settings.topSlots.prefix(5))
-        let chip: CGFloat = min(44, (pad.width - 40) / CGFloat(max(slots.count, 1)) - 10)
-        return ForEach(Array(slots.enumerated()), id: \.element.id) { index, config in
-            // Equal horizontal slices, matching the drag-zone slot mapping.
-            let center = pad.minX + (CGFloat(index) + 0.5) / CGFloat(max(slots.count, 1)) * pad.width
-            VStack(spacing: 4) {
-                Image(systemName: config.symbol)
-                    .font(.system(size: chip * 0.4, weight: .medium))
-                Text(config.label)
-                    .font(.system(size: 9, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
+        guard !slots.isEmpty else { return AnyView(EmptyView()) }
+        let inset: CGFloat = 7
+        let gap: CGFloat = 6
+        let count = CGFloat(slots.count)
+        let sliceWidth = (pad.width - 2 * inset) / count
+        let chipWidth = sliceWidth - gap
+        let bandHeight = pad.height * CGFloat(1 - settings.topThreshold)
+        let chipHeight = min(chipWidth, max(22, bandHeight - 8))
+        return AnyView(
+            ForEach(Array(slots.enumerated()), id: \.element.id) { index, config in
+                // Equal horizontal slices, matching the drag-zone slot mapping.
+                let center = pad.minX + inset + sliceWidth * (CGFloat(index) + 0.5)
+                VStack(spacing: 2) {
+                    Image(systemName: config.symbol)
+                        .font(.system(size: chipHeight * 0.34, weight: .medium))
+                    Text(config.label)
+                        .font(.system(size: 9, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: chipWidth - 6)
+                }
+                .foregroundStyle(.white.opacity(highlight == index ? 1 : 0.65))
+                .frame(width: chipWidth, height: chipHeight)
+                .background(
+                    RoundedRectangle(cornerRadius: min(9, chipHeight * 0.28), style: .continuous)
+                        .fill(highlight == index
+                              ? Color.white.opacity(0.30)
+                              : Color.white.opacity(0.08))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: min(9, chipHeight * 0.28), style: .continuous)
+                        .strokeBorder(Color.white.opacity(highlight == index ? 0.7 : 0.15),
+                                      lineWidth: 1)
+                )
+                .position(x: center, y: pad.minY + bandHeight / 2)
             }
-            .foregroundStyle(.white.opacity(highlight == index ? 1 : 0.65))
-            .frame(width: chip, height: chip)
-            .background(
-                RoundedRectangle(cornerRadius: chip * 0.28, style: .continuous)
-                    .fill(highlight == index
-                          ? Color.white.opacity(0.30)
-                          : Color.white.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: chip * 0.28, style: .continuous)
-                    .strokeBorder(Color.white.opacity(highlight == index ? 0.7 : 0.15),
-                                  lineWidth: 1)
-            )
-            .position(x: center, y: pad.minY + chip / 2 + 8)
-        }
+        )
     }
 
     private func readout(pad: CGRect) -> some View {

@@ -17,19 +17,19 @@ enum LaunchAtLogin {
     /// Reason the toggle cannot be used (nil when it can).
     static var isUnavailableReason: String? {
         guard isAvailable else {
-            return "Unavailable in development builds; login items require a signed app bundle."
+            return L10n.t("Unavailable in development builds; login items require a signed app bundle.", "Geliştirme derlemelerinde kullanılamaz; giriş öğeleri imzalı bir uygulama paketi gerektirir.")
         }
         return nil
     }
 
     static var statusText: String {
-        guard isAvailable else { return "Unavailable" }
+        guard isAvailable else { return L10n.t("Unavailable", "Kullanılamıyor") }
         switch SMAppService.mainApp.status {
-        case .enabled: return "On"
-        case .requiresApproval: return "Needs approval in Login Items"
-        case .notRegistered: return "Off"
-        case .notFound: return "Not found"
-        @unknown default: return "Unknown"
+        case .enabled: return L10n.t("On", "Açık")
+        case .requiresApproval: return L10n.t("Needs approval in Login Items", "Giriş Öğeleri’nde onay gerekiyor")
+        case .notRegistered: return L10n.t("Off", "Kapalı")
+        case .notFound: return L10n.t("Not found", "Bulunamadı")
+        @unknown default: return L10n.t("Unknown", "Bilinmiyor")
         }
     }
 

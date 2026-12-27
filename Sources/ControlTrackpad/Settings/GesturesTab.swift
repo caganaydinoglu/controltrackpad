@@ -9,8 +9,10 @@ struct GesturesTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsSection(
-                    title: "Preset gestures",
-                    footer: "One-finger shapes drawn in the center area while holding the trigger key. Turn a preset off to stop it from matching, or set a custom action for it."
+                    title: L10n.t("Preset gestures", "Hazır hareketler"),
+                    footer: L10n.t(
+                        "One-finger shapes drawn in the center area while holding the trigger key. Turn a preset off to stop it from matching, or set a custom action for it.",
+                        "Tetikleyici tuş basılıyken orta alanda tek parmakla çizilen şekiller. Bir hazır hareketi kapatarak eşleşmesini durdurabilir ya da ona özel bir eylem atayabilirsiniz.")
                 ) {
                     VStack(spacing: 12) {
                         ForEach(GestureClassifier.presetShapes, id: \.name) { shape in
@@ -20,12 +22,14 @@ struct GesturesTab: View {
                 }
 
                 SettingsSection(
-                    title: "Custom gestures",
-                    footer: "Shapes you record yourself. Use Verify to check that the recognizer matches your own recording."
+                    title: L10n.t("Custom gestures", "Özel hareketler"),
+                    footer: L10n.t(
+                        "Shapes you record yourself. Use Verify to check that the recognizer matches your own recording.",
+                        "Kendi kaydettiğiniz şekiller. Tanıyıcının kaydınızı eşleştirdiğini kontrol etmek için Doğrula'yı kullanın.")
                 ) {
                     VStack(spacing: 12) {
                         if settings.customShapes.isEmpty {
-                            Text("No custom gestures yet.")
+                            Text(L10n.t("No custom gestures yet.", "Henüz özel hareket yok."))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
@@ -35,7 +39,7 @@ struct GesturesTab: View {
                         Button {
                             showRecorder = true
                         } label: {
-                            Label("Record new gesture…", systemImage: "hand.draw")
+                            Label(L10n.t("Record new gesture…", "Yeni hareket kaydet…"), systemImage: "hand.draw")
                         }
                     }
                 }
@@ -117,7 +121,7 @@ private struct CustomGestureRow: View {
 
             Spacer()
 
-            Button("Verify") { verify() }
+            Button(L10n.t("Verify", "Doğrula")) { verify() }
             Button(role: .destructive) {
                 settings.customShapes.removeAll { $0.id == shape.id }
             } label: {
@@ -142,9 +146,14 @@ private struct CustomGestureRow: View {
             + GestureClassifier.presetTemplates()
         let result = UnistrokeRecognizer.recognize(points: shape.points, templates: templates)
         if let result {
-            verification = "Matched \(result.templateName) — score \(String(format: "%.0f%%", result.score * 100))"
+            let matchName = settings.customShapes.first(where: { $0.name == result.templateName })?.name
+                ?? GestureClassifier.presetShapes.first(where: { $0.name == result.templateName })?.displayName
+                ?? result.templateName
+            verification = L10n.t(
+                "Matched \(matchName) — score \(String(format: "%.0f%%", result.score * 100))",
+                "\(matchName) ile eşleşti — benzerlik %\(String(format: "%.0f", result.score * 100))")
         } else {
-            verification = "No match found"
+            verification = L10n.t("No match found", "Eşleşme bulunamadı")
         }
     }
 }
@@ -172,10 +181,10 @@ struct ShapeRecorderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Record a gesture")
+            Text(L10n.t("Record a gesture", "Bir hareket kaydet"))
                 .font(.headline)
 
-            Text("Draw one continuous shape inside the box.")
+            Text(L10n.t("Draw one continuous shape inside the box.", "Kutu içine tek seferde kesintisiz bir şekil çizin."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
@@ -214,18 +223,18 @@ struct ShapeRecorderView: View {
                     .onEnded { _ in dragging = false }
             )
 
-            TextField("Gesture name", text: $name)
+            TextField(L10n.t("Gesture name", "Hareket adı"), text: $name)
                 .textFieldStyle(.roundedBorder)
 
             ActionEditor(action: $action)
 
             HStack {
-                Button("Clear") { points = [] }
+                Button(L10n.t("Clear", "Temizle")) { points = [] }
                     .disabled(points.isEmpty)
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L10n.t("Cancel", "İptal"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { save() }
+                Button(L10n.t("Save", "Kaydet")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSave || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

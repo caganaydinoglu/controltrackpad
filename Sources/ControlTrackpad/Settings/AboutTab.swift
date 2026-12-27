@@ -32,40 +32,42 @@ struct AboutTab: View {
                 VStack(spacing: 4) {
                     Text("ControlTrackpad")
                         .font(.title2.bold())
-                    Text("Version \(version)")
+                    Text(L10n.t("Version \(version)", "Sürüm \(version)"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
 
-                Text("Trackpad gestures and an on-trackpad action bar, triggered by a hold key.")
+                Text(L10n.t("Trackpad gestures and an on-trackpad action bar, triggered by a hold key.", "Bir tuşu basılı tutarak tetiklenen trackpad hareketleri ve trackpad üstü eylem çubuğu."))
                     .font(.callout)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
 
                 Link(destination: URL(string: "https://github.com/caganaydinoglu")!) {
-                    Text("Created by Çağan Aydınoğlu")
+                    Text(L10n.t("Created by Çağan Aydınoğlu", "Geliştiren: Çağan Aydınoğlu"))
                         .font(.callout.weight(.medium))
                 }
 
                 SettingsSection(
-                    title: "About",
-                    footer: "This app uses Apple's private MultitouchSupport framework to read finger positions. It is not distributed through the Mac App Store and works best on recent macOS versions."
+                    title: L10n.t("About", "Hakkında"),
+                    footer: L10n.t(
+                        "This app uses Apple's private MultitouchSupport framework to read finger positions. It is not distributed through the Mac App Store and works best on recent macOS versions.",
+                        "Bu uygulama parmak konumlarını okumak için Apple'ın özel MultitouchSupport çerçevesini kullanır. Mac App Store üzerinden dağıtılmaz ve en iyi sonucu güncel macOS sürümlerinde verir.")
                 ) {
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
                         GridRow {
-                            Text("Source")
+                            Text(L10n.t("Source", "Kaynak"))
                                 .foregroundStyle(.secondary)
                             Link(destination: URL(string: "https://github.com/caganaydinoglu/controltrackpad")!) {
                                 Text("github.com/caganaydinoglu/controltrackpad")
                             }
                         }
                         GridRow {
-                            Text("Author")
+                            Text(L10n.t("Author", "Geliştirici"))
                                 .foregroundStyle(.secondary)
                             Text("Çağan Aydınoğlu")
                         }
                         GridRow {
-                            Text("License")
+                            Text(L10n.t("License", "Lisans"))
                                 .foregroundStyle(.secondary)
                             Text("MIT")
                         }

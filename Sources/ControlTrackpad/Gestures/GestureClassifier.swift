@@ -49,25 +49,25 @@ enum GestureClassifier {
     static let presetShapes: [PresetShape] = [
         PresetShape(
             name: "circle",
-            displayName: "Circle",
+            displayName: L10n.t("Circle", "Daire"),
             symbolName: "circle",
             defaultAction: ActionConfig(kind: .preset, value: PresetAction.missionControl.rawValue)
         ),
         PresetShape(
             name: "check",
-            displayName: "Check",
+            displayName: L10n.t("Check", "Onay İşareti"),
             symbolName: "checkmark",
             defaultAction: ActionConfig(kind: .preset, value: PresetAction.screenshotArea.rawValue)
         ),
         PresetShape(
             name: "v",
-            displayName: "V",
+            displayName: L10n.t("V", "V"),
             symbolName: "chevron.down",
             defaultAction: ActionConfig(kind: .preset, value: PresetAction.notes.rawValue)
         ),
         PresetShape(
             name: "l",
-            displayName: "L",
+            displayName: L10n.t("L", "L"),
             symbolName: "ellipse",
             defaultAction: ActionConfig(kind: .preset, value: PresetAction.showDesktop.rawValue)
         ),

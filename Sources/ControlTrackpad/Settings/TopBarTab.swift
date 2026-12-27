@@ -10,8 +10,10 @@ struct TopBarTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsSection(
-                    title: "Action slots",
-                    footer: "Actions shown on the top bar. Touch a slot area in Control Mode to run its action."
+                    title: L10n.t("Action slots", "Eylem yuvaları"),
+                    footer: L10n.t(
+                        "Actions shown on the top bar. Hover a slot in Control Mode to preview it and dwell briefly to run its action.",
+                        "Üst çubukta gösterilen eylemler. Kontrol Modu'nda bir yuvanın üzerinde bekleyerek önizleyin, kısa süre bekleyince eylemi çalışsın.")
                 ) {
                     VStack(spacing: 12) {
                         ForEach($settings.topSlots) { $slot in
@@ -22,21 +24,21 @@ struct TopBarTab: View {
 
                 HStack {
                     Spacer()
-                    Button("Reset to defaults", role: .destructive) {
+                    Button(L10n.t("Reset to defaults", "Varsayılanlara sıfırla"), role: .destructive) {
                         confirmReset = true
                     }
                 }
             }
         }
         .confirmationDialog(
-            "Reset the five slots to their default actions?",
+            L10n.t("Reset the five slots to their default actions?", "Beş yuva varsayılan eylemlerine sıfırlansın mı?"),
             isPresented: $confirmReset,
             titleVisibility: .visible
         ) {
-            Button("Reset", role: .destructive) {
+            Button(L10n.t("Reset", "Sıfırla"), role: .destructive) {
                 settings.topSlots = AppSettings.defaultSlots
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.t("Cancel", "İptal"), role: .cancel) {}
         }
     }
 
@@ -49,7 +51,7 @@ struct TopBarTab: View {
                 .frame(width: 22, height: 22)
 
             VStack(alignment: .leading, spacing: 6) {
-                TextField("Slot name", text: slot.label)
+                TextField(L10n.t("Slot name", "Yuva adı"), text: slot.label)
                     .textFieldStyle(.roundedBorder)
                     .font(.callout)
                     .frame(maxWidth: 160, alignment: .leading)

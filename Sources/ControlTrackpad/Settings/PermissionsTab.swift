@@ -11,12 +11,14 @@ struct PermissionsTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsSection(
-                    title: "Required permissions",
-                    footer: "Both permissions are needed: the event tap observes the trigger key and Control Mode pauses normal trackpad input."
+                    title: L10n.t("Required permissions", "Gerekli izinler"),
+                    footer: L10n.t(
+                        "Both permissions are needed: the event tap observes the trigger key and Control Mode pauses normal trackpad input.",
+                        "İki izin de gereklidir: event tap tetikleyici tuşu izler ve Kontrol Modu normal trackpad girişini duraklatır.")
                 ) {
                     VStack(spacing: 12) {
                         PermissionRow(
-                            title: "Accessibility",
+                            title: L10n.t("Accessibility", "Erişilebilirlik"),
                             symbol: "accessibility",
                             granted: model.accessibilityGranted,
                             required: true,
@@ -24,7 +26,7 @@ struct PermissionsTab: View {
                             onOpen: { PermissionManager.shared.openAccessibilitySettings() }
                         )
                         PermissionRow(
-                            title: "Input Monitoring",
+                            title: L10n.t("Input Monitoring", "Giriş İzleme"),
                             symbol: "waveform",
                             granted: model.inputMonitoringGranted,
                             required: true,
@@ -35,15 +37,17 @@ struct PermissionsTab: View {
                 }
 
                 SettingsSection(
-                    title: "Multitouch support",
-                    footer: "ControlTrackpad uses Apple's private MultitouchSupport framework to read finger positions. It ships with macOS; no permission is needed."
+                    title: L10n.t("Multitouch support", "Çok dokunmatik destek"),
+                    footer: L10n.t(
+                        "ControlTrackpad uses Apple's private MultitouchSupport framework to read finger positions. It ships with macOS; no permission is needed.",
+                        "ControlTrackpad parmak konumlarını okumak için Apple'ın özel MultitouchSupport çerçevesini kullanır. macOS ile birlikte gelir; ek izin gerekmez.")
                 ) {
                     HStack(spacing: 8) {
                         Image(systemName: model.multiTouchAvailable ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(model.multiTouchAvailable ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
                         Text(model.multiTouchAvailable
-                            ? "Multitouch device detected"
-                            : "No multitouch device available")
+                            ? L10n.t("Multitouch device detected", "Çok dokunmatik cihaz bulundu")
+                            : L10n.t("No multitouch device available", "Kullanılabilir çok dokunmatik cihaz yok"))
                         Spacer()
                     }
                 }
@@ -52,12 +56,12 @@ struct PermissionsTab: View {
                     Button {
                         model.refresh()
                     } label: {
-                        Label("Re-check", systemImage: "arrow.clockwise")
+                        Label(L10n.t("Re-check", "Yeniden denetle"), systemImage: "arrow.clockwise")
                     }
 
                     Spacer()
 
-                    Button("Restart ControlTrackpad") {
+                    Button(L10n.t("Restart ControlTrackpad", "ControlTrackpad'i yeniden başlat")) {
                         relaunching = true
                     }
                 }
@@ -69,12 +73,13 @@ struct PermissionsTab: View {
         }
         .onDisappear { model.stop() }
         .confirmationDialog(
-            "Restart the app? New Input Monitoring grants only apply after a restart.",
+            L10n.t("Restart the app? New Input Monitoring grants only apply after a restart.",
+                   "Uygulama yeniden başlatılsın mı? Yeni Giriş İzleme izinleri ancak yeniden başlatmadan sonra etkin olur."),
             isPresented: $relaunching,
             titleVisibility: .visible
         ) {
-            Button("Restart") { relaunchApp() }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.t("Restart", "Yeniden Başlat")) { relaunchApp() }
+            Button(L10n.t("Cancel", "İptal"), role: .cancel) {}
         }
     }
 
@@ -119,7 +124,11 @@ private struct PermissionRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(granted ? "Granted" : (required ? "Required — grant in System Settings" : "Optional"))
+                Text(granted
+                     ? L10n.t("Granted", "Verildi")
+                     : (required
+                        ? L10n.t("Required — grant in System Settings", "Gerekli — Sistem Ayarları'ndan verin")
+                        : L10n.t("Optional", "İsteğe bağlı")))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -127,10 +136,10 @@ private struct PermissionRow: View {
             Spacer()
 
             if let onGrant, !granted {
-                Button("Request", action: onGrant)
+                Button(L10n.t("Request", "İste"), action: onGrant)
             }
             if !granted {
-                Button("Open Settings", action: onOpen)
+                Button(L10n.t("Open Settings", "Ayarları Aç"), action: onOpen)
             }
         }
         .padding(10)

@@ -9,11 +9,13 @@ struct GeneralTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsSection(
-                    title: "Trigger",
-                    footer: "Hold this key to enter Control Mode. The built-in failsafe (hold Control for 2 seconds) always disables Control Mode."
+                    title: L10n.t("Trigger", "Tetikleyici"),
+                    footer: L10n.t(
+                        "Hold this key to enter Control Mode. Release it (or lift your fingers) to leave Control Mode.",
+                        "Kontrol Modu'na girmek için bu tuşu basılı tutun. Kontrol Modu'ndan çıkmak için tuşu bırakın (ya da parmaklarınızı kaldırın).")
                 ) {
-                    LabeledContent("Trigger key") {
-                        Picker("Trigger key", selection: $settings.triggerKey) {
+                    LabeledContent(L10n.t("Trigger key", "Tetikleyici tuş")) {
+                        Picker(L10n.t("Trigger key", "Tetikleyici tuş"), selection: $settings.triggerKey) {
                             ForEach(TriggerKey.allCases) { key in
                                 Text(key.displayName).tag(key)
                             }
@@ -23,26 +25,36 @@ struct GeneralTab: View {
                     }
                 }
 
-                SettingsSection(title: "Features") {
-                    Toggle("Volume slider (right edge)", isOn: $settings.volumeEnabled)
-                    Toggle("Brightness slider (left edge)", isOn: $settings.brightnessEnabled)
-                    Toggle("Top action bar", isOn: $settings.topBarEnabled)
-                    Toggle("Media seek (bottom edge)", isOn: $settings.seekEnabled)
-                    Toggle("Gesture shortcuts", isOn: $settings.gesturesEnabled)
+                SettingsSection(title: L10n.t("Features", "Özellikler")) {
+                    Toggle(L10n.t("Volume slider (right edge)", "Ses kaydırıcısı (sağ kenar)"), isOn: $settings.volumeEnabled)
+                    Toggle(L10n.t("Brightness slider (left edge)", "Parlaklık kaydırıcısı (sol kenar)"), isOn: $settings.brightnessEnabled)
+                    Toggle(L10n.t("Top action bar", "Üst eylem çubuğu"), isOn: $settings.topBarEnabled)
+                    Toggle(L10n.t("Media seek (bottom edge)", "Medya arama (alt kenar)"), isOn: $settings.seekEnabled)
+                    Toggle(L10n.t("Gesture shortcuts", "Hareket kısayolları"), isOn: $settings.gesturesEnabled)
                 }
 
-                SettingsSection(title: "Interface") {
-                    Toggle("Show zone guide overlay in Control Mode", isOn: $settings.showGuideOverlay)
-                    Toggle("Show HUD feedback", isOn: $settings.showHUD)
+                SettingsSection(title: L10n.t("Interface", "Arayüz")) {
+                    LabeledContent(L10n.t("Language", "Dil")) {
+                        Picker(L10n.t("Language", "Dil"), selection: $settings.language) {
+                            ForEach(AppLanguage.allCases) { language in
+                                Text(language.displayName).tag(language)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    Toggle(L10n.t("Show zone guide overlay in Control Mode", "Kontrol Modu'nda bölge rehberi katmanını göster"), isOn: $settings.showGuideOverlay)
+                    Toggle(L10n.t("Show HUD feedback", "HUD geri bildirimini göster"), isOn: $settings.showHUD)
+                    Toggle(L10n.t("Trackpad haptic feedback", "Trackpad dokunsal geri bildirimi"), isOn: $settings.hapticsEnabled)
                 }
 
                 SettingsSection(
-                    title: "Startup",
+                    title: L10n.t("Startup", "Başlangıç"),
                     footer: launchFooter
                 ) {
-                    LabeledContent("Launch at login") {
+                    LabeledContent(L10n.t("Launch at login", "Girişte aç")) {
                         HStack(spacing: 8) {
-                            Toggle("Launch at login", isOn: LaunchAtLogin.binding)
+                            Toggle(L10n.t("Launch at login", "Girişte aç"), isOn: LaunchAtLogin.binding)
                                 .labelsHidden()
                             Text(LaunchAtLogin.statusText)
                                 .font(.caption)
@@ -55,6 +67,8 @@ struct GeneralTab: View {
     }
 
     private var launchFooter: String {
-        LaunchAtLogin.isUnavailableReason ?? "Starts ControlTrackpad automatically when you sign in."
+        LaunchAtLogin.isUnavailableReason
+            ?? L10n.t("Starts ControlTrackpad automatically when you sign in.",
+                      "Oturum açtığınızda ControlTrackpad'i otomatik başlatır.")
     }
 }

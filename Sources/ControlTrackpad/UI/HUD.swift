@@ -30,7 +30,7 @@ final class HUDModel: ObservableObject {
 
 /// Number of steps in the system level bar: macOS changes volume and
 /// brightness in 1/16 increments, and the system HUD shows one segment per step.
-let hudSegmentCount = 16
+let hudSegmentCount = LevelScale.steps
 
 /// Root SwiftUI view hosted inside the glass container.
 struct HUDRootView: View {
@@ -48,7 +48,7 @@ struct HUDRootView: View {
                         .frame(height: 7)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Level")
+                .accessibilityLabel(L10n.t("Level", "Seviye"))
                 .accessibilityValue("\(Int((min(max(value, 0), 1) * 100).rounded()))%")
 
             case .message(let icon, let text):
@@ -74,8 +74,7 @@ struct SegmentedLevelBar: View {
     let value: Double
 
     var body: some View {
-        let clamped = min(max(value, 0), 1)
-        let filled = clamped <= 0.001 ? 0 : max(1, Int((clamped * Double(hudSegmentCount)).rounded()))
+        let filled = LevelScale.segment(for: value)
         HStack(spacing: 3) {
             ForEach(0..<hudSegmentCount, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 3, style: .continuous)

@@ -11,6 +11,18 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Localized tab title shown in the settings window.
+    var title: String {
+        switch self {
+        case .general: return L10n.t("General", "Genel")
+        case .zones: return L10n.t("Zones", "Bölgeler")
+        case .topBar: return L10n.t("Top Bar", "Üst Çubuk")
+        case .gestures: return L10n.t("Gestures", "Hareketler")
+        case .permissions: return L10n.t("Permissions", "İzinler")
+        case .about: return L10n.t("About", "Hakkında")
+        }
+    }
+
     var symbol: String {
         switch self {
         case .general: return "gearshape"
@@ -31,27 +43,27 @@ struct SettingsRootView: View {
     var body: some View {
         TabView(selection: $selection.tab) {
             GeneralTab()
-                .tabItem { Label(SettingsTab.general.rawValue, image: SettingsTab.general.symbol) }
+                .tabItem { Label(SettingsTab.general.title, image: SettingsTab.general.symbol) }
                 .tag(SettingsTab.general)
 
             ZonesTab()
-                .tabItem { Label(SettingsTab.zones.rawValue, image: SettingsTab.zones.symbol) }
+                .tabItem { Label(SettingsTab.zones.title, image: SettingsTab.zones.symbol) }
                 .tag(SettingsTab.zones)
 
             TopBarTab()
-                .tabItem { Label(SettingsTab.topBar.rawValue, image: SettingsTab.topBar.symbol) }
+                .tabItem { Label(SettingsTab.topBar.title, image: SettingsTab.topBar.symbol) }
                 .tag(SettingsTab.topBar)
 
             GesturesTab()
-                .tabItem { Label(SettingsTab.gestures.rawValue, image: SettingsTab.gestures.symbol) }
+                .tabItem { Label(SettingsTab.gestures.title, image: SettingsTab.gestures.symbol) }
                 .tag(SettingsTab.gestures)
 
             PermissionsTab()
-                .tabItem { Label(SettingsTab.permissions.rawValue, image: SettingsTab.permissions.symbol) }
+                .tabItem { Label(SettingsTab.permissions.title, image: SettingsTab.permissions.symbol) }
                 .tag(SettingsTab.permissions)
 
             AboutTab()
-                .tabItem { Label(SettingsTab.about.rawValue, image: SettingsTab.about.symbol) }
+                .tabItem { Label(SettingsTab.about.title, image: SettingsTab.about.symbol) }
                 .tag(SettingsTab.about)
         }
         .padding(20)

@@ -232,28 +232,28 @@ final class MainController: NSObject, NSMenuDelegate {
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "rectangle.split.3x3", accessibilityDescription: "ControlTrackpad")
-        item.button?.toolTip = "ControlTrackpad — hold Control, use the trackpad"
+        item.button?.toolTip = L10n.t("ControlTrackpad — hold Control, use the trackpad", "ControlTrackpad — Control'ü basılı tutun, trackpad'i kullanın")
 
         let menu = NSMenu()
         menu.delegate = self
 
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: L10n.t("Settings…", "Ayarlar…"), action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
 
-        let enabledItem = NSMenuItem(title: "Enable Trackpad Control", action: #selector(toggleEnabled(_:)), keyEquivalent: "")
+        let enabledItem = NSMenuItem(title: L10n.t("Enable Trackpad Control", "Trackpad Denetimini Etkinleştir"), action: #selector(toggleEnabled(_:)), keyEquivalent: "")
         enabledItem.state = AppSettings.shared.featureEnabled ? .on : .off
         menu.addItem(enabledItem)
 
-        let guideItem = NSMenuItem(title: "Show Guide Overlay", action: #selector(toggleGuide(_:)), keyEquivalent: "")
+        let guideItem = NSMenuItem(title: L10n.t("Show Guide Overlay", "Rehber Katmanını Göster"), action: #selector(toggleGuide(_:)), keyEquivalent: "")
         guideItem.state = AppSettings.shared.showGuideOverlay ? .on : .off
         menu.addItem(guideItem)
 
-        menu.addItem(withTitle: "Zone Guide…", action: #selector(toggleGuidePanel), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Zone Guide…", "Bölge Rehberi…"), action: #selector(toggleGuidePanel), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "GitHub Page", action: #selector(openGitHub), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("GitHub Page", "GitHub Sayfası"), action: #selector(openGitHub), keyEquivalent: "")
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "Quit ControlTrackpad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L10n.t("Quit ControlTrackpad", "ControlTrackpad'den Çık"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
 
         for mi in menu.items where mi.action != nil {
@@ -298,10 +298,20 @@ final class MainController: NSObject, NSMenuDelegate {
         let settings = AppSettings.shared
         for item in menu.items {
             switch item.action {
+            case #selector(openSettings):
+                item.title = L10n.t("Settings…", "Ayarlar…")
             case #selector(toggleEnabled(_:)):
+                item.title = L10n.t("Enable Trackpad Control", "Trackpad Denetimini Etkinleştir")
                 item.state = settings.featureEnabled ? .on : .off
             case #selector(toggleGuide(_:)):
+                item.title = L10n.t("Show Guide Overlay", "Rehber Katmanını Göster")
                 item.state = settings.showGuideOverlay ? .on : .off
+            case #selector(toggleGuidePanel):
+                item.title = L10n.t("Zone Guide…", "Bölge Rehberi…")
+            case #selector(openGitHub):
+                item.title = L10n.t("GitHub Page", "GitHub Sayfası")
+            case #selector(NSApplication.terminate(_:)):
+                item.title = L10n.t("Quit ControlTrackpad", "ControlTrackpad'den Çık")
             default:
                 break
             }

@@ -8,7 +8,7 @@ struct ActionEditor: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Picker("Action", selection: kindBinding) {
+            Picker(L10n.t("Action", "Eylem"), selection: kindBinding) {
                 ForEach(ActionConfig.Kind.allCases, id: \.self) { kind in
                     Text(Self.displayName(for: kind)).tag(kind)
                 }
@@ -18,12 +18,12 @@ struct ActionEditor: View {
 
             switch action.kind {
             case .none:
-                Text("No action")
+                Text(L10n.t("No action", "Eylem yok"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             case .preset:
-                Picker("Preset", selection: presetBinding) {
-                    Text("Choose…").tag(Optional<PresetAction>.none)
+                Picker(L10n.t("Preset", "Hazır eylem"), selection: presetBinding) {
+                    Text(L10n.t("Choose…", "Seç…")).tag(Optional<PresetAction>.none)
                     ForEach(PresetAction.allCases, id: \.self) { preset in
                         Label(preset.displayName, systemImage: preset.symbolName).tag(Optional(preset))
                     }
@@ -32,15 +32,15 @@ struct ActionEditor: View {
                 .fixedSize()
             case .openApp:
                 HStack(spacing: 6) {
-                    TextField("Application path", text: valueBinding)
+                    TextField(L10n.t("Application path", "Uygulama yolu"), text: valueBinding)
                         .textFieldStyle(.roundedBorder)
                         .font(.callout)
-                    Button("Browse…") { browseForApp() }
+                    Button(L10n.t("Browse…", "Gözat…")) { browseForApp() }
                 }
             case .shortcut:
                 KeyCaptureField(shortcut: valueBinding)
             case .shell:
-                TextField("Shell command", text: valueBinding)
+                TextField(L10n.t("Shell command", "Kabuk komutu"), text: valueBinding)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
             }
@@ -74,11 +74,11 @@ struct ActionEditor: View {
     /// User-facing label for an action kind.
     private static func displayName(for kind: ActionConfig.Kind) -> String {
         switch kind {
-        case .none: return "None"
-        case .preset: return "Preset"
-        case .openApp: return "Open app"
-        case .shortcut: return "Shortcut"
-        case .shell: return "Shell command"
+        case .none: return L10n.t("None", "Yok")
+        case .preset: return L10n.t("Preset", "Hazır eylem")
+        case .openApp: return L10n.t("Open app", "Uygulama aç")
+        case .shortcut: return L10n.t("Shortcut", "Kısayol")
+        case .shell: return L10n.t("Shell command", "Kabuk komutu")
         }
     }
 
@@ -88,7 +88,7 @@ struct ActionEditor: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choose an application to launch"
+        panel.message = L10n.t("Choose an application to launch", "Açılacak uygulamayı seçin")
         if panel.runModal() == .OK, let url = panel.url {
             action = ActionConfig(kind: .openApp, value: url.path)
         }
@@ -108,14 +108,17 @@ struct KeyCaptureField: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        (nsView as? CaptureField)?.setShortcut(shortcut, userInteraction: false)
+        guard let field = nsView as? CaptureField else { return }
+        field.setShortcut(shortcut, userInteraction: false)
+        // Re-read localized prompt strings when the language changes.
+        field.localize()
     }
 
     final class CaptureField: NSView {
         var onShortcut: ((String) -> Void)?
 
         private let label = NSTextField(labelWithString: "")
-        private let prompt = NSTextField(labelWithString: "Click to record")
+        private let prompt = NSTextField(labelWithString: "")
         private var recording = false { didSet { refreshAppearance() } }
 
         override init(frame frameRect: NSRect) {
@@ -205,7 +208,14 @@ struct KeyCaptureField: NSViewRepresentable {
             layer?.backgroundColor = recording
                 ? NSColor.controlAccentColor.withAlphaComponent(0.08).cgColor
                 : NSColor.controlBackgroundColor.cgColor
-            prompt.stringValue = recording ? "Press keys…" : "Click to record"
+            prompt.stringValue = recording
+                ? L10n.t("Press keys…", "Tuşlara basın…")
+                : L10n.t("Click to record", "Kaydetmek için tıklayın")
+        }
+
+        /// Re-applies localized prompt text after a language change.
+        func localize() {
+            refreshAppearance()
         }
 
         private static func specialKeyName(keyCode: UInt16) -> String? {

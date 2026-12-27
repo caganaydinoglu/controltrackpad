@@ -34,14 +34,14 @@ enum PresetAction: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .missionControl: return "Mission Control"
-        case .showDesktop: return "Show Desktop"
-        case .screenshotArea: return "Area Screenshot"
-        case .screenshotFull: return "Full Screenshot"
-        case .playPause: return "Play / Pause"
-        case .mute: return "Mute"
-        case .notes: return "Open Notes"
-        case .emptyTrash: return "Empty Trash"
+        case .missionControl: return L10n.t("Mission Control", "Görev Denetimi")
+        case .showDesktop: return L10n.t("Show Desktop", "Masaüstünü Göster")
+        case .screenshotArea: return L10n.t("Area Screenshot", "Alan Ekran Görüntüsü")
+        case .screenshotFull: return L10n.t("Full Screenshot", "Tam Ekran Görüntüsü")
+        case .playPause: return L10n.t("Play / Pause", "Oynat / Duraklat")
+        case .mute: return L10n.t("Mute", "Sessize Al")
+        case .notes: return L10n.t("Open Notes", "Notlar'ı Aç")
+        case .emptyTrash: return L10n.t("Empty Trash", "Çöp Sepetini Boşalt")
         }
     }
 
@@ -110,6 +110,8 @@ final class AppSettings: ObservableObject {
     // UI
     @Published var showGuideOverlay = true { didSet { persist() } }
     @Published var showHUD = true { didSet { persist() } }
+    @Published var hapticsEnabled = true { didSet { persist() } }
+    @Published var language: AppLanguage = .system { didSet { persist() } }
     // Content
     @Published var topSlots: [TopSlot] { didSet { persist() } }
     @Published var customShapes: [CustomShape] { didSet { persist() } }
@@ -142,6 +144,8 @@ final class AppSettings: ObservableObject {
             gesturesEnabled = saved.gesturesEnabled ?? true
             showGuideOverlay = saved.showGuideOverlay ?? true
             showHUD = saved.showHUD ?? true
+            hapticsEnabled = saved.hapticsEnabled ?? true
+            language = saved.language ?? .system
             topSlots = saved.topSlots ?? AppSettings.defaultSlots
             customShapes = saved.customShapes ?? []
             presetShapeOverrides = saved.presetShapeOverrides ?? [:]
@@ -165,6 +169,8 @@ final class AppSettings: ObservableObject {
             gesturesEnabled: gesturesEnabled,
             showGuideOverlay: showGuideOverlay,
             showHUD: showHUD,
+            hapticsEnabled: hapticsEnabled,
+            language: language,
             customShapes: customShapes,
             presetShapeOverrides: presetShapeOverrides
         )
@@ -187,6 +193,8 @@ final class AppSettings: ObservableObject {
         var gesturesEnabled: Bool?
         var showGuideOverlay: Bool?
         var showHUD: Bool?
+        var hapticsEnabled: Bool?
+        var language: AppLanguage?
         var customShapes: [CustomShape]?
         var presetShapeOverrides: [String: ActionConfig]?
     }
@@ -214,9 +222,9 @@ enum TriggerKey: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .anyControl: return "Any Control (⌃)"
-        case .leftControl: return "Left Control only"
-        case .rightControl: return "Right Control only"
+        case .anyControl: return L10n.t("Any Control (⌃)", "Herhangi bir Control (⌃)")
+        case .leftControl: return L10n.t("Left Control only", "Yalnızca sol Control")
+        case .rightControl: return L10n.t("Right Control only", "Yalnızca sağ Control")
         }
     }
 }

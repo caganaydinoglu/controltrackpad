@@ -44,9 +44,13 @@ After launching, grant the two permissions below and restart the app if Input Mo
 
 **Settings** — thresholds with a live zone preview, top-bar slots, gesture shapes, permissions and about.
 
-| Zones | Top bar |
+| Zones | General |
 | --- | --- |
-| ![Zones tab](docs/settings.png) | ![Top bar tab](docs/topbar.png) |
+| ![Zones tab](docs/settings.png) | ![General tab](docs/general-en.png) |
+
+**Top bar slots**
+
+![Top bar tab](docs/topbar.png)
 
 ## Features
 
@@ -55,6 +59,8 @@ After launching, grant the two permissions below and restart the app if Input Mo
 - **Top edge** — 5-slot shortcut bar: hover to preview a slot, dwell briefly to run its action (apps, shortcuts, shell commands, presets).
 - **Bottom edge** — drag horizontally to seek media (hardware fast-forward / rewind keys).
 - **Center** — draw `$1 Unistroke` gestures: built-in shapes (circle, check, V, L) plus your own recorded shapes bound to any action.
+- **Haptic feedback** — one soft detent per 1/16 level step while dragging volume or brightness (5 steps feel like 5 distinct ticks), a subtle snap when moving between top-bar slots or when a shape is recognized, a light tap when an action fires. Toggleable in Settings.
+- **English & Turkish UI** — the interface follows the system language by default; Settings → General → Language switches between System, English and Türkçe.
 - **Cursor suppression** — while Control is held and a finger is on the trackpad, trackpad cursor movement and clicks are swallowed by an event tap; an external mouse keeps working.
 - **Native HUD** — Liquid Glass card (`NSGlassEffectView` on macOS 26+) with SF Symbols and a system-style level bar, positioned top-right like the system volume/brightness HUD.
 - **Fail-safe** — every exit path (Control release, sleep, terminate, SIGINT/SIGTERM/SIGHUP) restores the pointer and resets state; the event tap and trackpad reader re-arm automatically after wake; the feature has a master on/off switch.
@@ -139,7 +145,7 @@ Release Control or lift your fingers to end the session. All thresholds, feature
 ```
 Sources/ControlTrackpad/
   main.swift                 manual NSApplication bootstrap
-  App/                       AppDelegate, MainController, EventTapController, FailSafe
+  App/                       AppDelegate, MainController, EventTapController, FailSafe, Haptics, Localization, Haptics, Localization
   Input/                     MultitouchReader (private framework), TrackpadProbe
   Gestures/                  ControlPadController (zone engine), GestureClassifier, Unistroke, ControlMode
   Actions/                   ActionRouter, PresetActions, AudioController, BrightnessController, ShortcutRunner
@@ -209,9 +215,13 @@ Açtıktan sonra aşağıdaki iki izni verin; Giriş İzleme izni beklemede kald
 
 **Ayarlar** — canlı bölge önizlemeli eşikler, üst çubuk yuvaları, hareket şekilleri, izinler ve hakkında.
 
-| Bölgeler | Üst çubuk |
+| Bölgeler | Genel (Türkçe) |
 | --- | --- |
-| ![Bölgeler sekmesi](docs/settings.png) | ![Üst çubuk sekmesi](docs/topbar.png) |
+| ![Bölgeler sekmesi](docs/settings.png) | ![Genel sekmesi](docs/general-tr.png) |
+
+**Üst çubuk yuvaları**
+
+![Üst çubuk sekmesi](docs/topbar.png)
 
 ## Özellikler
 
@@ -220,6 +230,8 @@ Açtıktan sonra aşağıdaki iki izni verin; Giriş İzleme izni beklemede kald
 - **Üst kenar** — 5 yuvalı kısayol çubuğu: bir yuvanın üzerinde bekleyerek önizleyin, bekleme süresi dolunca eylemi çalışsın (uygulamalar, kısayollar, kabuk komutları, hazır eylemler).
 - **Alt kenar** — medya araması için yatay sürükleyin (donanım ileri / geri sarma tuşları).
 - **Merkez** — `$1 Unistroke` hareketleri çizin: hazır şekiller (daire, onay işareti, V, L) ve herhangi bir eyleme bağlanabilen kendi kaydettiğiniz şekiller.
+- **Dokunsal geri bildirim (haptik)** — ses veya parlaklık kaydırırken her 1/16 kademede bir yumuşak tık (5 kademe = 5 ayrı tık), üst çubuk yuvaları arasında geçerken ya da şekil tanındığında hafif bir kavrama, eylem çalıştığında kısa bir dokunuş. Ayarlar'dan kapatılabilir.
+- **İngilizce ve Türkçe arayüz** — arayüz varsayılan olarak sistem dilini izler; Ayarlar → Genel → Dil ile Sistem, English veya Türkçe seçilebilir.
 - **İmleç bastırma** — Control basılıyken ve trackpad'de parmak varken trackpad'den gelen imleç hareketleri ve tıklamalar bir event tap ile yutulur; harici fare çalışmaya devam eder.
 - **Native HUD** — Liquid Glass kart (`macOS 26+` üzerinde `NSGlassEffectView`), SF Symbols ve sistem tarzı seviye çubuğu; ses/parlaklık HUD'u gibi sağ üstte konumlanır.
 - **Güvenlik ağı** — her çıkış yolu (Control'ün bırakılması, uyku, kapatma, SIGINT/SIGTERM/SIGHUP) imleci geri yükler ve durumu sıfırlar; event tap ve trackpad okuyucu uykudan uyanınca otomatik olarak yeniden devreye girer; özelliğin ana açma/kapama anahtarı vardır.
@@ -304,7 +316,7 @@ Oturumu bitirmek için Control'ü bırakın ya da parmaklarınızı kaldırın. 
 ```
 Sources/ControlTrackpad/
   main.swift                 elle NSApplication başlatma
-  App/                       AppDelegate, MainController, EventTapController, FailSafe
+  App/                       AppDelegate, MainController, EventTapController, FailSafe, Haptics, Localization, Haptics, Localization
   Input/                     MultitouchReader (özel çerçeve), TrackpadProbe
   Gestures/                  ControlPadController (bölge motoru), GestureClassifier, Unistroke, ControlMode
   Actions/                   ActionRouter, PresetActions, AudioController, BrightnessController, ShortcutRunner

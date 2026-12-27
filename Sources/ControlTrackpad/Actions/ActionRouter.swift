@@ -39,7 +39,7 @@ enum ActionRouter {
             guard !command.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
             runShell(command)
             let preview = command.prefix(30)
-            return "Shell: \(preview)"
+            return L10n.t("Shell: \(preview)", "Komut: \(preview)")
         }
     }
 

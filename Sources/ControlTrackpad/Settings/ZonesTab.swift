@@ -8,12 +8,14 @@ struct ZonesTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsSection(
-                    title: "Sensitivity",
-                    footer: "Thresholds are a share of the trackpad surface. Smaller edge bands are easier to trigger by accident; larger bands need a firmer reach to the edge."
+                    title: L10n.t("Sensitivity", "Hassasiyet"),
+                    footer: L10n.t(
+                        "Thresholds are a share of the trackpad surface. Smaller edge bands are easier to trigger by accident; larger bands need a firmer reach to the edge.",
+                        "Eşikler trackpad yüzeyinin oranıdır. Küçük kenar bantları yanlışlıkla tetiklenmeye daha yatkındır; büyük bantlar kenara daha sağlam uzanmayı gerektirir.")
                 ) {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                         GridRow {
-                            Text("Edge band width")
+                            Text(L10n.t("Edge band width", "Kenar bandı genişliği"))
                             Slider(value: $settings.edgeThreshold, in: 0.05...0.30)
                             Text(settings.edgeThreshold, format: .percent.precision(.fractionLength(0)))
                                 .font(.body.monospacedDigit())
@@ -21,7 +23,7 @@ struct ZonesTab: View {
                                 .frame(width: 44, alignment: .trailing)
                         }
                         GridRow {
-                            Text("Top zone height")
+                            Text(L10n.t("Top zone height", "Üst bölge yüksekliği"))
                             Slider(value: $settings.topThreshold, in: 0.70...0.92)
                             Text(settings.topThreshold, format: .percent.precision(.fractionLength(0)))
                                 .font(.body.monospacedDigit())
@@ -29,7 +31,7 @@ struct ZonesTab: View {
                                 .frame(width: 44, alignment: .trailing)
                         }
                         GridRow {
-                            Text("Bottom zone height")
+                            Text(L10n.t("Bottom zone height", "Alt bölge yüksekliği"))
                             Slider(value: $settings.bottomThreshold, in: 0.08...0.30)
                             Text(settings.bottomThreshold, format: .percent.precision(.fractionLength(0)))
                                 .font(.body.monospacedDigit())
@@ -40,8 +42,9 @@ struct ZonesTab: View {
                 }
 
                 SettingsSection(
-                    title: "Zone preview",
-                    footer: "Approximate layout of the Control Mode zones on your trackpad."
+                    title: L10n.t("Zone preview", "Bölge önizlemesi"),
+                    footer: L10n.t("Approximate layout of the Control Mode zones on your trackpad.",
+                                   "Kontrol Modu bölgelerinin trackpad'inizdeki yaklaşık yerleşimi.")
                 ) {
                     TrackpadZonePreview(
                         edgeThreshold: settings.edgeThreshold,
@@ -78,27 +81,27 @@ struct TrackpadZonePreview: View {
                     .offset(x: xMid)
 
                 // Top action bar: normalized y above topThreshold.
-                zone(color: .blue, label: "Bar")
+                zone(color: .blue, label: L10n.t("Bar", "Çubuk"))
                     .frame(width: width, height: height * (1 - topThreshold))
                     .offset(x: xMid, y: 0)
 
                 // Left edge brightness slider: bottom band of the left edge.
-                zone(color: .yellow, label: "Bri")
+                zone(color: .yellow, label: L10n.t("Bri", "Parl"))
                     .frame(width: width * edgeThreshold, height: height * (1 - topThreshold))
                     .offset(x: xMid, y: height * (1 - topThreshold))
 
                 // Right edge volume slider.
-                zone(color: .green, label: "Vol")
+                zone(color: .green, label: L10n.t("Vol", "Ses"))
                     .frame(width: width * edgeThreshold, height: height * (1 - topThreshold))
                     .offset(x: xMid + width * (1 - edgeThreshold), y: height * (1 - topThreshold))
 
                 // Bottom seek strip.
-                zone(color: .purple, label: "Seek")
+                zone(color: .purple, label: L10n.t("Seek", "Ara"))
                     .frame(width: width, height: height * bottomThreshold)
                     .offset(x: xMid, y: height * (1 - bottomThreshold))
 
                 // Center gesture area.
-                Text("Gesture area")
+                Text(L10n.t("Gesture area", "Hareket alanı"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .frame(width: width * (1 - 2 * edgeThreshold), height: height * (1 - topThreshold - bottomThreshold))

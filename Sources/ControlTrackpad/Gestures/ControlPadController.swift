@@ -115,6 +115,7 @@ final class ControlPadController {
         seekRemainder = 0
         controlIsDown = false
         ControlPadController.trackpadFingerActive = false
+        Haptics.reset()
         HUD.shared.hide()
         updateOverlay(.inactive, progress: 0, slot: nil, trail: [])
     }
@@ -201,29 +202,29 @@ final class ControlPadController {
             zone = .top
             topDwellStart = Date()
             updateOverlay(.topBar(slot: nil), progress: 0, slot: nil, trail: [])
-            HUD.shared.show(action: "Kısayol Çubuğu", symbol: "square.grid.2x2")
+            HUD.shared.show(action: L10n.t("Shortcut Bar", "Kısayol Çubuğu"), symbol: "square.grid.2x2")
         } else if y <= CGFloat(settings.bottomThreshold), settings.seekEnabled {
             zone = .bottom
             seekForward = true
             updateOverlay(.seekForward, progress: 0, slot: nil, trail: [])
-            HUD.shared.show(action: "Medya Arama", symbol: "forward.frame")
+            HUD.shared.show(action: L10n.t("Media Seek", "Medya Arama"), symbol: "forward.frame")
         } else if x <= CGFloat(settings.edgeThreshold), settings.brightnessEnabled {
             zone = .left
             BrightnessController.shared.refresh()
             let value = BrightnessController.shared.brightness
             updateOverlay(.brightnessUp, progress: CGFloat(value), slot: nil, trail: [])
-            HUD.shared.show(action: "Parlaklık", value: Double(value), symbol: "sun.max.fill")
+            HUD.shared.show(action: L10n.t("Brightness", "Parlaklık"), value: Double(value), symbol: "sun.max.fill")
         } else if x >= 1 - CGFloat(settings.edgeThreshold), settings.volumeEnabled {
             zone = .right
             updateOverlay(.volumeUp, progress: CGFloat(AudioController.shared.volume), slot: nil, trail: [])
-            HUD.shared.show(action: "Ses", value: AudioController.shared.volume, symbol: "speaker.wave.2.fill")
+            HUD.shared.show(action: L10n.t("Volume", "Ses"), value: AudioController.shared.volume, symbol: "speaker.wave.2.fill")
         } else if settings.gesturesEnabled {
             zone = .shape
             if x >= 0, x <= 1, y >= 0, y <= 1 {
                 trail = [StrokePoint(x: Float(x), y: Float(y))]
             }
             updateOverlay(.drawing, progress: 0, slot: nil, trail: trail)
-            HUD.shared.show(action: "Şekil Çiz", symbol: "scribble")
+            HUD.shared.show(action: L10n.t("Draw a Gesture", "Şekil Çiz"), symbol: "scribble")
         } else {
             zone = nil
         }
@@ -238,7 +239,11 @@ final class ControlPadController {
         guard abs(dy) >= 0.0015 else { return }
 
         if isVolume {
+            let before = AudioController.shared.volume
             let value = AudioController.shared.changeVolume(by: Double(dy))
+            // One soft detent per 1/16 step crossed (same scale as the HUD).
+            let stepDelta = abs(LevelScale.segment(for: value) - LevelScale.segment(for: before))
+            Haptics.steps(stepDelta)
             let mode: ControlMode = dy > 0 ? .volumeUp : .volumeDown
             let symbol: String
             if value <= 0.001 {
@@ -253,16 +258,19 @@ final class ControlPadController {
             let now = Date()
             if now.timeIntervalSince(lastSliderHUD) >= hudInterval {
                 lastSliderHUD = now
-                HUD.shared.show(action: "Ses", value: value, symbol: symbol)
+                HUD.shared.show(action: L10n.t("Volume", "Ses"), value: value, symbol: symbol)
             }
             updateOverlay(mode, progress: CGFloat(value), slot: nil, trail: [])
         } else {
+            let before = BrightnessController.shared.brightness
             let value = BrightnessController.shared.changeBrightness(by: Float(dy))
+            let stepDelta = abs(LevelScale.segment(for: Double(value)) - LevelScale.segment(for: Double(before)))
+            Haptics.steps(stepDelta)
             let mode: ControlMode = dy > 0 ? .brightnessUp : .brightnessDown
             let now = Date()
             if now.timeIntervalSince(lastSliderHUD) >= hudInterval {
                 lastSliderHUD = now
-                HUD.shared.show(action: "Parlaklık", value: Double(value), symbol: "sun.max.fill")
+                HUD.shared.show(action: L10n.t("Brightness", "Parlaklık"), value: Double(value), symbol: "sun.max.fill")
             }
             updateOverlay(mode, progress: CGFloat(value), slot: nil, trail: [])
         }
@@ -291,7 +299,8 @@ final class ControlPadController {
     /// NX_KEYTYPE_FAST (19) / NX_KEYTYPE_REWIND (20): hardware seek keys.
     private func postSeek(forward: Bool) {
         let nxKey = forward ? 19 : 20
-        HUD.shared.show(action: forward ? "İleri Sar" : "Geri Sar",
+        Haptics.steps(1)
+        HUD.shared.show(action: forward ? L10n.t("Seek Forward", "İleri Sar") : L10n.t("Seek Backward", "Geri Sar"),
                         symbol: forward ? "forward.frame.fill" : "backward.frame.fill")
         Self.seekQueue.async {
             PresetActions.postMediaKey(nxKey)
@@ -311,6 +320,7 @@ final class ControlPadController {
             topSlot = slot
             topDwellStart = now
             topFired = false
+            Haptics.selection()
             let item = slots[slot]
             HUD.shared.show(action: slotLabel(item), symbol: item.symbol)
             updateOverlay(.topBar(slot: slot), progress: 0, slot: slot, trail: [])
@@ -318,8 +328,9 @@ final class ControlPadController {
             topFired = true
             let item = slots[slot]
             if item.action.kind == .none {
-                HUD.shared.show(action: "Boş slot", symbol: item.symbol)
+                HUD.shared.show(action: L10n.t("Empty Slot", "Boş slot"), symbol: item.symbol)
             } else {
+                Haptics.action()
                 let label = ActionRouter.dispatch(item.action) ?? slotLabel(item)
                 HUD.shared.show(action: label, symbol: item.symbol)
             }
@@ -329,11 +340,11 @@ final class ControlPadController {
     private func slotLabel(_ slot: TopSlot) -> String {
         if !slot.label.trimmingCharacters(in: .whitespaces).isEmpty { return slot.label }
         switch slot.action.kind {
-        case .none: return "Boş slot"
-        case .preset: return PresetAction(rawValue: slot.action.value)?.displayName ?? "Eylem"
-        case .openApp: return slot.action.value.isEmpty ? "Uygulama" : slot.action.value
-        case .shortcut: return slot.action.value.isEmpty ? "Kısayol" : slot.action.value
-        case .shell: return "Komut"
+        case .none: return L10n.t("Empty Slot", "Boş slot")
+        case .preset: return PresetAction(rawValue: slot.action.value)?.displayName ?? L10n.t("Action", "Eylem")
+        case .openApp: return slot.action.value.isEmpty ? L10n.t("App", "Uygulama") : slot.action.value
+        case .shortcut: return slot.action.value.isEmpty ? L10n.t("Shortcut", "Kısayol") : slot.action.value
+        case .shell: return L10n.t("Shell", "Komut")
         }
     }
 
@@ -361,10 +372,12 @@ final class ControlPadController {
         guard trail.count >= minimumStrokePoints else { return }
         guard let result = GestureClassifier.classify(points: trail),
               result.action.kind != .none else {
-            HUD.shared.show(action: "Tanınmadı", symbol: "scribble")
+            HUD.shared.show(action: L10n.t("Not recognized", "Tanınmadı"), symbol: "scribble")
             return
         }
-        HUD.shared.show(action: result.label + " ✓", symbol: "scribble")
+        Haptics.selection()
+        let display = GestureClassifier.presetShapes.first(where: { $0.name == result.label })?.displayName ?? result.label
+        HUD.shared.show(action: display + " ✓", symbol: "scribble")
         _ = ActionRouter.dispatch(result.action)
     }
 

@@ -243,7 +243,7 @@ final class MTReader {
         // Tap loss / device reset after sleep is common; re-assert the
         // registration periodically. Cheap and idempotent.
         let hb = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        hb.schedule(deadline: .now() + 30, repeating: 30)
+        hb.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(5))
         hb.setEventHandler { [weak self] in self?.refreshRegistrations() }
         hb.resume()
         heartbeat = hb
@@ -269,6 +269,18 @@ final class MTReader {
             fns.registerFn(dev, mtTouchCallback)
             _ = fns.deviceStart(dev, 0)
         }
+    }
+
+    /// Cheap availability check that never leaves the device streaming.
+    /// Updates `devicePresent` from a fresh driver scan; used at launch, on
+    /// wake and when Input Monitoring permission changes.
+    @discardableResult
+    func refreshAvailability() -> Bool {
+        guard let fns else { return false }
+        let scan = Self.scanDevices(fns, force: true)
+        let found = !scan.devices.isEmpty
+        if found { sawDevice = true }
+        return found
     }
 
     /// Force a fresh driver scan (used by the probe timer after permission

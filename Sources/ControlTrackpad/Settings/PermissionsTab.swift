@@ -79,15 +79,18 @@ struct PermissionsTab: View {
     }
 
     /// Relaunches without `launchctl` so the app isn't killed when it exits.
+    /// The bundle path is passed as a positional argument instead of being
+    /// interpolated into the script, so unusual characters in the path cannot
+    /// alter the shell command.
     private func relaunchApp() {
         let bundlePath = Bundle.main.bundlePath
         let script = """
         sleep 1
-        /usr/bin/open \"\(bundlePath)\"
+        exec /usr/bin/open "$0"
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = ["-c", script]
+        process.arguments = ["-c", script, bundlePath]
         do {
             try process.run()
             NSApp.terminate(nil)
@@ -168,11 +171,13 @@ final class PermissionStatusModel: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refresh()
             }
         }
+        timer.tolerance = 0.5
+        self.timer = timer
     }
 
     func stop() {

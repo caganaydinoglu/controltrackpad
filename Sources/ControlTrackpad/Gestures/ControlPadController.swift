@@ -80,7 +80,7 @@ final class ControlPadController {
     // MARK: Trigger
 
     func controlDown() {
-        guard !controlIsDown else { return }
+        guard AppSettings.shared.featureEnabled, !controlIsDown else { return }
         controlIsDown = true
         zone = nil
         zoneChosen = false
@@ -89,6 +89,9 @@ final class ControlPadController {
         topSlot = -1
         topFired = false
         seekRemainder = 0
+        // Battery: the trackpad reader only runs while Control is held, so
+        // idle MultitouchSupport callbacks cost nothing.
+        startReaderIfNeeded()
         updateOverlay(.armed, progress: 0, slot: nil, trail: [])
     }
 
@@ -96,10 +99,12 @@ final class ControlPadController {
         guard controlIsDown else { return }
         controlIsDown = false
         endSession()
+        reader.stop()
     }
 
     /// Resets everything without firing any action (FailSafe, toggles, sleep).
     func hardReset() {
+        reader.stop()
         fingers.removeAll()
         zone = nil
         zoneChosen = false
@@ -112,6 +117,19 @@ final class ControlPadController {
         ControlPadController.trackpadFingerActive = false
         HUD.shared.hide()
         updateOverlay(.inactive, progress: 0, slot: nil, trail: [])
+    }
+
+    // MARK: Reader lifecycle
+
+    private func startReaderIfNeeded() {
+        if !reader.start() {
+            // Permission may be missing; nudge the Input Monitoring prompt
+            // only while a gesture actually needs raw trackpad data.
+            let status = TrackpadProbe.shared.status
+            if status == .unknown || status == .blockedNoPermission {
+                TrackpadProbe.shared.startProbing()
+            }
+        }
     }
 
     // MARK: Raw frame handling (normalized samples, main queue)

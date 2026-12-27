@@ -357,8 +357,15 @@ struct OverlayView: View {
             }
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(.white)
-            HUDMeter(value: model.progress)
-                .frame(width: 120)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.22))
+                    Capsule()
+                        .fill(Color.white.opacity(0.95))
+                        .frame(width: max(2, geo.size.width * CGFloat(min(max(model.progress, 0), 1))))
+                }
+            }
+            .frame(width: 120, height: 6)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)

@@ -7,3 +7,4 @@ xcuserdata/
 DerivedData/
 *.xcodeproj
 !project.yml
+dist/

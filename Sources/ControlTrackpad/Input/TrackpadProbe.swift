@@ -94,8 +94,9 @@ final class TrackpadProbe {
 
         // Fast path: MTReader already resolved a device (its init performs a
         // single cheap query, and `.available` means a previous probe won).
+        // Never leave the device streaming here: the reader starts on demand
+        // only while Control is held.
         if MTReader.shared.devicePresent {
-            MTReader.shared.start()
             status = .available
             return
         }
@@ -123,7 +124,7 @@ final class TrackpadProbe {
             ctProbeLog("device list answered with \(count) device(s)")
             timer?.cancel()
             timer = nil
-            MTReader.shared.start()
+            MTReader.shared.refreshAvailability()
             status = .available
             return
         }

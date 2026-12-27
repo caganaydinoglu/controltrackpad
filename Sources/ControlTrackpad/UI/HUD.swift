@@ -2,9 +2,9 @@
 //  HUD.swift
 //
 //  Transient heads-up display for volume, brightness, media seek, top-bar
-//  slots and shape feedback. Mirrors the system HUD language: a small
-//  top-right glass card (Liquid Glass on macOS 26+, hudWindow material
-//  before that) with an SF Symbol and either a level bar or a short label.
+//  slots and shape feedback, matching the macOS 26/27 (Liquid Glass) system
+//  HUD: a wide capsule glass card under the top-right of the menu bar with a
+//  large SF Symbol on the left and a 16-segment level bar on the right.
 //  The panel is borderless, click-through and never becomes key, so the
 //  user's current app keeps focus.
 //
@@ -17,7 +17,7 @@ import Combine
 
 /// Content shown inside the HUD card.
 enum HUDContent: Equatable {
-    /// Continuous value with a level bar (volume, brightness).
+    /// Continuous value with a segmented level bar (volume, brightness).
     case slider(icon: String, value: Double)
     /// One-shot feedback with an icon and a short label (seek, slots, shapes).
     case message(icon: String, text: String)
@@ -28,6 +28,10 @@ final class HUDModel: ObservableObject {
     @Published var content: HUDContent = .message(icon: "hand.draw", text: "")
 }
 
+/// Number of steps in the system level bar: macOS changes volume and
+/// brightness in 1/16 increments, and the system HUD shows one segment per step.
+let hudSegmentCount = 16
+
 /// Root SwiftUI view hosted inside the glass container.
 struct HUDRootView: View {
     @ObservedObject var model: HUDModel
@@ -36,50 +40,51 @@ struct HUDRootView: View {
         Group {
             switch model.content {
             case .slider(let icon, let value):
-                HStack(spacing: 14) {
+                HStack(spacing: 15) {
                     Image(systemName: icon)
-                        .font(.system(size: 20, weight: .medium))
-                        .frame(width: 26, height: 26)
-                    LevelBar(value: value)
-                        .frame(height: 8)
+                        .font(.system(size: 32, weight: .regular))
+                        .frame(width: 38, height: 38)
+                    SegmentedLevelBar(value: value)
+                        .frame(height: 7)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Level")
                 .accessibilityValue("\(Int((min(max(value, 0), 1) * 100).rounded()))%")
 
             case .message(let icon, let text):
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 24, weight: .regular))
+                        .frame(width: 38, height: 38)
                     Text(text)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .lineLimit(1)
                 }
             }
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// Slim system-style level bar.
-struct LevelBar: View {
+/// System-style segmented level bar: 16 rounded segments, filled ones in
+/// full-strength foreground and the rest faint.
+struct SegmentedLevelBar: View {
     let value: Double
 
     var body: some View {
-        GeometryReader { geo in
-            let clamped = min(max(value, 0), 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.16))
-                Capsule()
-                    .fill(Color.primary.opacity(0.95))
-                    .frame(width: clamped > 0.001
-                           ? max(8, geo.size.width * CGFloat(clamped))
-                           : 0)
+        let clamped = min(max(value, 0), 1)
+        let filled = clamped <= 0.001 ? 0 : max(1, Int((clamped * Double(hudSegmentCount)).rounded()))
+        HStack(spacing: 3) {
+            ForEach(0..<hudSegmentCount, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color.primary.opacity(index < filled ? 0.92 : 0.22))
+                    .frame(maxWidth: .infinity)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: value)
+        .frame(height: 7)
+        .animation(.easeOut(duration: 0.12), value: filled)
     }
 }
 
@@ -93,8 +98,10 @@ final class HUD {
 
     /// How long the HUD stays up after the last update.
     private let autoHideInterval: TimeInterval = 1.3
-    private let sliderSize = NSSize(width: 208, height: 56)
-    private let messageHeight: CGFloat = 50
+    /// System HUD card: wide capsule, 2x scale of ~152x33 pt design grid.
+    private let sliderSize = NSSize(width: 304, height: 66)
+    private let messageHeight: CGFloat = 66
+    private let cornerRadius: CGFloat = 33
 
     private var panel: NSPanel?
     private var container: NSView?
@@ -109,7 +116,7 @@ final class HUD {
 
     /// Shows or live-updates the level-bar HUD (volume, brightness).
     /// `action` is used for accessibility only; the visual matches the system
-    /// HUD (icon + bar). Safe to call from any thread.
+    /// HUD (icon + segmented bar). Safe to call from any thread.
     func show(action: String, value: Double, symbol: String) {
         dispatchMain { [weak self] in
             self?.present(.slider(icon: symbol, value: min(max(value, 0), 1)))
@@ -207,8 +214,11 @@ final class HUD {
 
         let host = NSHostingView(rootView: HUDRootView(model: model))
         host.autoresizingMask = [.width, .height]
+        // No scrim and no forced appearance: the card is real Liquid Glass that
+        // adapts to the wallpaper and to light/dark mode, like the system HUD.
+        // Content uses .primary so it stays readable on either glass tone.
 
-        let container = makeGlassContainer(radius: 16)
+        let container = makeGlassContainer(radius: cornerRadius)
         container.frame = NSRect(origin: .zero, size: sliderSize)
         host.frame = container.bounds
         if #available(macOS 26.0, *), NSClassFromString("NSGlassEffectView") != nil {
@@ -227,6 +237,9 @@ final class HUD {
 
     /// Liquid Glass on macOS 26+ (resolved dynamically so the binary still
     /// builds against older SDKs); hudWindow vibrancy on older systems.
+    ///
+    /// Regular Liquid Glass on macOS 26+ (resolved dynamically so the binary
+    /// still builds against older SDKs); hudWindow vibrancy on older systems.
     private func makeGlassContainer(radius: CGFloat) -> NSView {
         if let cls = NSClassFromString("NSGlassEffectView") as? NSView.Type {
             let glass = cls.init(frame: .zero)
@@ -250,20 +263,20 @@ final class HUD {
         case .slider:
             return sliderSize
         case .message(_, let text):
-            let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+            let font = NSFont.systemFont(ofSize: 17, weight: .semibold)
             let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
-            let width = min(max(18 + 22 + 10 + ceil(textWidth) + 18, 108), 360)
+            let width = min(max(16 + 38 + 12 + ceil(textWidth) + 16, 120), 380)
             return NSSize(width: width, height: messageHeight)
         }
     }
 
-    /// Top-right corner below the menu bar, on the screen containing the
-    /// pointer — like the system volume / brightness HUD.
+    /// Top-right corner under the menu bar, on the screen containing the
+    /// pointer — same placement as the system volume / brightness HUD.
     private func position(panel: NSPanel, size: NSSize) {
         guard let screen = screenForPointer() else { return }
         let vf = screen.visibleFrame
-        let x = vf.maxX - size.width - 16
-        let y = vf.maxY - size.height - 14
+        let x = vf.maxX - size.width - 14
+        let y = vf.maxY - size.height - 12
         panel.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
     }
 

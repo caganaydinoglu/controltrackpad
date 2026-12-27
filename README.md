@@ -1,5 +1,7 @@
 # ControlTrackpad
 
+<img src="docs/app-icon.png" width="112" align="right" alt="ControlTrackpad app icon" />
+
 **English** · [Türkçe](#türkçe) · [Download](https://github.com/caganaydinoglu/controltrackpad/releases/latest)
 
 **Free and open-source software (MIT).** Turn the built-in MacBook trackpad into a multi-zone control surface while you hold **Control (⌃)**. A lightweight, battery-friendly menu-bar utility for macOS 13+, built with Swift, SwiftUI and AppKit. Created by **Çağan Aydınoğlu** ([@caganaydinoglu](https://github.com/caganaydinoglu)).
@@ -25,6 +27,26 @@ Prefer doing it by hand? On the [latest release](https://github.com/caganaydinog
 - Because the app is ad-hoc signed (not notarized), macOS may ask you to confirm on first launch: right-click the app → **Open**, or click **Open Anyway** in System Settings → Privacy & Security. The `install.sh` script above clears the download quarantine for you.
 
 After launching, grant the two permissions below and restart the app if Input Monitoring was still pending.
+
+## Screenshots
+
+**Native Liquid Glass HUD** — volume and brightness show a 16-segment level bar in a glass capsule; it adapts to light and dark mode.
+
+| Light | Dark |
+| --- | --- |
+| ![HUD light](docs/hud-light.png) | ![HUD dark](docs/hud-dark.png) |
+
+**Zone guide overlay** — the on-screen map of the trackpad zones, top-bar slots and live gesture trail.
+
+| Light | Dark |
+| --- | --- |
+| ![Guide light](docs/guide-light.png) | ![Guide dark](docs/guide-dark.png) |
+
+**Settings** — thresholds with a live zone preview, top-bar slots, gesture shapes, permissions and about.
+
+| Zones | Top bar |
+| --- | --- |
+| ![Zones tab](docs/settings.png) | ![Top bar tab](docs/topbar.png) |
 
 ## Features
 
@@ -126,6 +148,7 @@ Sources/ControlTrackpad/
   Permissions/               PermissionManager
 Resources/Info.plist         LSUIElement bundle metadata
 Resources/AppIcon.icns       app icon (generated from Resources/ControlTrackpadLogo.jpeg)
+docs/                        README screenshots (HUD, guide overlay, settings, icon)
 Scripts/build-app.sh         build + .app assembly + hardened-runtime ad-hoc signing
 Scripts/package-release.sh   zip + dmg + checksums for a GitHub release
 Scripts/install.sh           one-command verified installer
@@ -144,6 +167,8 @@ MIT — see [LICENSE](LICENSE). Free to use, modify and share.
 ---
 
 # Türkçe
+
+<img src="docs/app-icon.png" width="112" align="right" alt="ControlTrackpad uygulama simgesi" />
 
 [English](#controltrackpad) · **Türkçe** · [İndir](https://github.com/caganaydinoglu/controltrackpad/releases/latest)
 
@@ -167,6 +192,26 @@ Elle kurmayı tercih ederseniz [en son sürüm](https://github.com/caganaydinogl
 - Uygulama ad-hoc imzalı (notarize değil) olduğundan macOS ilk açılışta onay isteyebilir: uygulamaya sağ tık → **Open** ya da Sistem Ayarları → Gizlilik ve Güvenlik → **Open Anyway**. Yukarıdaki `install.sh` indirme karantinasını sizin için kaldırır.
 
 Açtıktan sonra aşağıdaki iki izni verin; Giriş İzleme izni beklemede kaldıysa uygulamayı yeniden başlatın.
+
+## Ekran görüntüleri
+
+**Native Liquid Glass HUD** — ses ve parlaklık, cam kapsül içinde 16 segmentli seviye çubuğu gösterir; açık ve koyu görünüme uyum sağlar.
+
+| Açık | Koyu |
+| --- | --- |
+| ![HUD açık](docs/hud-light.png) | ![HUD koyu](docs/hud-dark.png) |
+
+**Bölge rehberi katmanı** — trackpad bölgelerinin, üst çubuk yuvalarının ve canlı hareket izinin ekran üstü haritası.
+
+| Açık | Koyu |
+| --- | --- |
+| ![Rehber açık](docs/guide-light.png) | ![Rehber koyu](docs/guide-dark.png) |
+
+**Ayarlar** — canlı bölge önizlemeli eşikler, üst çubuk yuvaları, hareket şekilleri, izinler ve hakkında.
+
+| Bölgeler | Üst çubuk |
+| --- | --- |
+| ![Bölgeler sekmesi](docs/settings.png) | ![Üst çubuk sekmesi](docs/topbar.png) |
 
 ## Özellikler
 
@@ -268,6 +313,7 @@ Sources/ControlTrackpad/
   Permissions/               PermissionManager
 Resources/Info.plist         LSUIElement paket bilgileri
 Resources/AppIcon.icns       uygulama simgesi (Resources/ControlTrackpadLogo.jpeg'den üretilir)
+docs/                        README ekran görüntüleri (HUD, rehber katmanı, ayarlar, ikon)
 Scripts/build-app.sh         derleme + .app paketleme + hardened-runtime ad-hoc imzalama
 Scripts/package-release.sh   GitHub sürümü için zip + dmg + sağlama toplamları
 Scripts/install.sh           tek komutluk doğrulamalı kurulum

@@ -25,8 +25,11 @@ final class SettingsWindow {
             let window = NSWindow(contentViewController: hosting)
             window.title = "ControlTrackpad Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
+            // Fixed-size window: the SwiftUI content already sizes it.
+            window.contentMinSize = NSSize(width: 720, height: 520)
+            window.contentMaxSize = NSSize(width: 720, height: 520)
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 560, height: 460))
+            window.setContentSize(NSSize(width: 720, height: 520))
             window.center()
             self.window = window
         }

@@ -217,7 +217,9 @@ struct OverlayView: View {
     private func guideFace(pad: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             padShell(pad: pad, dim: false)
-            ForEach(OverlayZone.allCases, id: \.self) { zone in
+            // The top band is shown by the slot chips themselves; a badge there
+            // would sit on top of them.
+            ForEach(OverlayZone.allCases.filter { $0 != .top }, id: \.self) { zone in
                 guideZoneBadge(zone: zone, pad: pad)
             }
             slotChips(pad: pad, highlight: nil)

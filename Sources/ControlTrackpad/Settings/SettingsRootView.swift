@@ -55,7 +55,7 @@ struct SettingsRootView: View {
                 .tag(SettingsTab.about)
         }
         .padding(20)
-        .frame(width: 560, height: 460)
+        .frame(width: 720, height: 520)
         .environmentObject(settings)
     }
 }
